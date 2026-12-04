@@ -60,7 +60,7 @@
           How KiberLabs protects client data, eliminates hallucination &amp; lock-in risk, and enforces Senior Tech Lead QA verification on every fixed-price milestone.
         </p>
         <div class="cta-row">
-          <a href="benchmarks.html" class="btn btn-primary" data-i18n="tr_btn_bench">Verify 100+ Red-Team Benchmarks</a>
+          <a href="benchmarks.html" class="btn btn-primary" data-i18n="tr_btn_bench">Verify 122 Red-Team Benchmarks</a>
           <a href="sow.html" class="btn btn-secondary" data-i18n="tr_btn_sow">Generate Fixed-Price SOW PDF</a>
           <a href="index.html#sandbox" class="btn btn-secondary" data-i18n="nav_sandbox">Live Sandbox</a>
         </div>
@@ -149,7 +149,7 @@
             <ul class="adr-points">
               <li><strong data-i18n="adr_ctx">Context:</strong> <span data-i18n="adr4_ctx">Vector-only RAG pipelines frequently hallucinate legal clauses, skip exact article IDs, and require expensive managed vector databases.</span></li>
               <li><strong data-i18n="adr_dec">Decision:</strong> <span data-i18n="adr4_dec">Use article-aware chunking with SHA-256 content hashes, SQLite FTS5 BM25 retrieval with strict query sanitization, and mandatory <code>INSUFFICIENT_EVIDENCE</code> abstention when grounding fails.</span></li>
-              <li><strong data-i18n="adr_ver">Verification:</strong> <span data-i18n="adr4_ver">Sub-millisecond p50 retrieval with verifiable verbatim citations and zero FTS5 operator injection bypasses.</span></li>
+              <li><strong data-i18n="adr_ver">Verification:</strong> <span data-i18n="adr4_ver">Sub-millisecond p50 retrieval, zero FTS5 injection bypasses, and 87 deterministic pytest checks in <code>rag-eval-hallucination-gate</code> validating inline <code>[doc_id#section]</code> citations and locale-aware numbers (<code>1,125</code> vs <code>1.125</code>).</span></li>
             </ul>
           </article>
         </div>

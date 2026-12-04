@@ -63,7 +63,7 @@ def test_required_site_files_and_assets_exist() -> None:
             assert (ROOT / rel).exists(), f"Missing local asset referenced in {page}: {rel}"
 
     index_refs = set(re.findall(r'(?:src|href)="(assets/[^"]+)"', (ROOT / "index.html").read_text(encoding="utf-8")))
-    assert len(index_refs) == 10  # logo + 8 covers + animated hero logo
+    assert len(index_refs) == 11  # logo + 9 covers + animated hero logo
 
 
 def test_animated_hero_logo_asset_is_self_contained_and_accessible() -> None:
@@ -79,7 +79,7 @@ def test_animated_hero_logo_asset_is_self_contained_and_accessible() -> None:
 
 
 def test_all_public_repos_and_ci_badges_linked() -> None:
-    """Flow: verify all 8 public engines on index.html and kiberlabs-benchmarks on benchmarks.html carry live CI badges."""
+    """Flow: verify all 9 public engines on index.html and kiberlabs-benchmarks on benchmarks.html carry live CI badges."""
     index_html = (ROOT / "index.html").read_text(encoding="utf-8")
     expected_repos = (
         "ecommerce-price-monitor-sieve",
@@ -90,6 +90,7 @@ def test_all_public_repos_and_ci_badges_linked() -> None:
         "b2b-invoice-reconciliation-engine",
         "kiberlabs-benchmarks",
         "telegram-maintenance-rag-bot",
+        "rag-eval-hallucination-gate",
     )
     for repo in expected_repos:
         assert f"https://github.com/Kiberlabs/{repo}" in index_html
@@ -160,15 +161,19 @@ def test_sow_print_media_rules_present() -> None:
 
 
 def test_conversion_upgrades_tab4_invoice_opengraph_and_sow_bridge() -> None:
-    """Flow: verify Tab 4 Invoice, Tab 5 Maintenance RAG, estimator tracks, 8/8 CI badge, OpenGraph tags, and SOW URL query wiring."""
+    """Flow: verify Tabs 4-6, estimator tracks, 9/9 CI + 587+ Tests badges, OpenGraph tags, and SOW URL query wiring."""
     index_html = (ROOT / "index.html").read_text(encoding="utf-8")
     assert 'data-tab="tab-invoice"' in index_html
     assert 'id="tab-invoice"' in index_html
     assert 'data-tab="tab-maintenance"' in index_html
     assert 'id="tab-maintenance"' in index_html
+    assert 'data-tab="tab-gate"' in index_html
+    assert 'id="tab-gate"' in index_html
     assert '<option value="invoice"' in index_html
     assert '<option value="maintenance_rag"' in index_html
-    assert "8 / 8 CI" in index_html
+    assert '<option value="rag_eval"' in index_html
+    assert "9 / 9 CI" in index_html
+    assert "587+ Tests" in index_html
     assert 'property="og:image"' in index_html
     assert 'name="twitter:card"' in index_html
     assert 'id="est-sow-link"' in index_html
@@ -217,9 +222,9 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
 
     tabs = [e for e in idx.elements if e["attrs"].get("role") == "tab"]
     panels = [e for e in idx.elements if e["attrs"].get("role") == "tabpanel"]
-    assert len(tabs) == 5 and len(panels) == 5
+    assert len(tabs) == 6 and len(panels) == 6
     assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "true") == 1
-    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 4
+    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 5
     panel_ids = {p["attrs"].get("id") for p in panels}
     tab_ids = {t["attrs"].get("id") for t in tabs}
     assert all(t["attrs"].get("aria-controls") in panel_ids for t in tabs)
@@ -229,14 +234,14 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
     assert by_id["bot-input"]["attrs"].get("aria-label")
     assert by_id["bot-log"]["attrs"].get("role") == "log"
     assert by_id["bot-log"]["attrs"].get("aria-live") == "polite"
-    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "est-price"):
+    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "gate-badge", "gate-json", "est-price"):
         assert by_id[live_id]["attrs"].get("aria-live") == "polite", f"#{live_id} missing aria-live='polite'"
 
     ci_badges = [e for e in idx.elements if e["tag"] == "img" and "badge.svg" in e["attrs"].get("src", "")]
-    assert len(ci_badges) == 8
+    assert len(ci_badges) == 9
     badge_alts = [b["attrs"].get("alt", "") for b in ci_badges]
     assert all(alt and alt != "CI" for alt in badge_alts)
-    assert len(set(badge_alts)) == 8
+    assert len(set(badge_alts)) == 9
 
     app_js = (ROOT / "app.js").read_text(encoding="utf-8")
     assert "ArrowRight" in app_js and "ArrowLeft" in app_js and "aria-selected" in app_js
@@ -267,13 +272,15 @@ def test_seo_metadata_sitemap_robots_and_jsonld() -> None:
         for key in ("twitter:card", "twitter:title", "twitter:description", "twitter:image"):
             assert names.get(key), f"{page} missing {key}"
         if page == "index.html":
-            assert "8 CI-verified" in props["og:description"]
+            assert "9 CI-verified" in props["og:description"]
+            assert "8 CI-verified" not in props["og:description"]
             assert "6 CI-verified" not in props["og:description"]
             assert len(parsed.jsonld_blocks) == 1
             ld = json.loads("".join(parsed.jsonld_blocks))
             assert ld["@type"] == "Organization"
             assert ld["url"] == "https://kiberlabs.github.io/"
-            assert isinstance(ld.get("sameAs"), list) and len(ld["sameAs"]) >= 9
+            assert isinstance(ld.get("sameAs"), list) and len(ld["sameAs"]) >= 10
+            assert "https://github.com/Kiberlabs/rag-eval-hallucination-gate" in ld["sameAs"]
 
     robots = (ROOT / "robots.txt").read_text(encoding="utf-8")
     assert "User-agent: *" in robots
@@ -635,3 +642,30 @@ def test_responsive_360_grid_and_print_card_contrast_css() -> None:
     assert "#334155 !important" in print_block
     assert "#ffffff !important" in print_block
     assert "#ecfdf5 !important" in print_block
+
+
+def test_rag_hallucination_gate_simulator_sow_bridge_and_122_sync() -> None:
+    """Flow: verify Simulator #6 (Repo #09), rag_eval SOW preset, dynamic SOW date, and 122 Red-Team copy sync."""
+    sow_html = (ROOT / "sow.html").read_text(encoding="utf-8")
+    assert '<option value="rag_eval"' in sow_html
+    assert "2026-11-22" not in sow_html
+
+    sow_js = (ROOT / "sow.js").read_text(encoding="utf-8")
+    assert "rag_eval:" in sow_js
+    assert "export function getTodayIsoDate" in sow_js
+    assert "2026-11-22" not in sow_js
+
+    engines_js = (ROOT / "engines.js").read_text(encoding="utf-8")
+    for sym in ("HALLUCINATION_GATE_CORPUS", "evaluateRagHallucinationGate", '"rag_eval"'):
+        assert sym in engines_js
+
+    bench_html = (ROOT / "benchmarks.html").read_text(encoding="utf-8")
+    bench_js = (ROOT / "benchmarks.js").read_text(encoding="utf-8")
+    trust_html = (ROOT / "trust.html").read_text(encoding="utf-8")
+    trust_js = (ROOT / "trust.js").read_text(encoding="utf-8")
+    for text in (bench_html, bench_js, trust_html, trust_js):
+        assert "122" in text
+        assert "100+ Red-Team" not in text
+        assert "100+ payload" not in text
+        assert "+100 " not in text
+    assert "rag-eval-hallucination-gate" in trust_html and "rag-eval-hallucination-gate" in trust_js

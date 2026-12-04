@@ -1,6 +1,6 @@
 /**
  * KiberLabs Web App Controller: bilingual EN/ES i18n, tab navigation,
- * 3 live deterministic simulators, and fixed-price brief exporter.
+ * 6 live deterministic simulators, and fixed-price brief exporter.
  */
 
 import {
@@ -9,6 +9,7 @@ import {
   evaluateInvoice3Way,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
+  evaluateRagHallucinationGate,
   normalizeCurrency,
   runGroundedRagQuery,
   stepLeadBotSession,
@@ -41,6 +42,11 @@ const I18N = {
     tab_bot: "3. 24/7 Lead Bot Simulator",
     tab_invoice: "4. Invoice 3-Way & IBAN Auditor",
     tab_maintenance: "5. Maintenance RAG Bot",
+    tab_gate: "6. RAG Hallucination Gate",
+    lbl_gate_ref: "Indexed Source Citation ID",
+    lbl_gate_src: "Indexed Ground-Truth Source Chunk",
+    lbl_gate_ans: "LLM Draft Answer to Gate",
+    btn_gate_run: "Run Hallucination Gate",
     lbl_maint_uid: "Telegram update_id (64-bit Dedup)",
     lbl_maint_text: "Telegram Field Log (EN / ES)",
     btn_maint_run: "Process Update & Ground",
@@ -62,7 +68,7 @@ const I18N = {
     btn_rag: "Verify Citations",
     btn_send: "Send",
     btn_reset: "Reset",
-    pf_title: "8 Open-Source Production Reference Engines",
+    pf_title: "9 Open-Source Production Reference Engines",
     pf_desc: "Every repository runs live GitHub Actions CI across Python 3.11 & 3.12 with deterministic pytest coverage.",
     r1_desc: "Zero-token 3-stage supplier catalog filter, net-margin calculator, SSRF URL guard, and SQLite WAL price-drop alerts.",
     r2_desc: "Bilingual ES/EN zero-token NLU, adaptive lead qualification state machine, spam blocking, and atomic webhook idempotency.",
@@ -72,6 +78,7 @@ const I18N = {
     r6_desc: "Multi-format invoice parser (JSON, UBL/Facturae XML, OCR), 3-way PO/GRN match with 0-100 risk score, IBAN MOD-97, and a SHA-256 hash-chained tamper-evident ledger.",
     r7_desc: "Zero-dependency benchmark harness measuring nanosecond p50/p95/p99 latency, 50-thread & 16-thread SQLite WAL concurrency, and 122 Red-Team security payloads.",
     r8_desc: "Industrial Telegram intake with atomic 64-bit update_id WAL dedup, bilingual EN/ES fault & equipment extraction, FTS5 manuals, and [manual_id#section] citations.",
+    r9_desc: "Zero-dependency Python 3.11+ RAG verifier enforcing inline [doc_id#section] citations, locale-aware numbers (1,125 vs 1.125), polarity checks, and PASS/ABSTAIN/BLOCK scorecards.",
     est_title: "Fixed-Price Milestone Scope Estimator",
     est_desc: "Configure your target deliverable to preview transparent fixed-price milestones and copy a ready-to-send brief.",
     lbl_track: "Automation Track",
@@ -92,6 +99,7 @@ const I18N = {
     opt_track_api: "Production FastAPI + Auth + Docker Gateway",
     opt_track_invoice: "B2B 3-Way Invoice Reconciliation & Hash Ledger",
     opt_track_maintenance: "Telegram Maintenance & Manual FTS5 RAG Bot",
+    opt_track_rag_eval: "RAG Hallucination Gate & Golden-Set QA Harness",
     opt_tier_mvp: "Fast MVP CLI / Core Module (2–5 days)",
     opt_tier_prod: "Production Ready + DB + Webhooks",
     opt_tier_ent: "Multi-Source / Custom Integrations",
@@ -125,6 +133,11 @@ const I18N = {
     tab_bot: "3. Simulador Bot 24/7",
     tab_invoice: "4. Auditoría Facturas 3-Vías e IBAN",
     tab_maintenance: "5. Bot Mantenimiento RAG",
+    tab_gate: "6. Gate Anti-Alucinación RAG",
+    lbl_gate_ref: "ID de Cita Indexada en Fuente",
+    lbl_gate_src: "Fragmento Fuente Verificado (Ground Truth)",
+    lbl_gate_ans: "Respuesta Borrador del LLM a Validar",
+    btn_gate_run: "Ejecutar Gate Anti-Alucinación",
     lbl_maint_uid: "Telegram update_id (Dedup 64-bit)",
     lbl_maint_text: "Parte de Campo Telegram (ES / EN)",
     btn_maint_run: "Procesar Parte y Citar",
@@ -146,7 +159,7 @@ const I18N = {
     btn_rag: "Verificar Citas",
     btn_send: "Enviar",
     btn_reset: "Reiniciar",
-    pf_title: "8 Motores Open-Source de Referencia en Producción",
+    pf_title: "9 Motores Open-Source de Referencia en Producción",
     pf_desc: "Cada repositorio ejecuta GitHub Actions CI real en Python 3.11 y 3.12 con cobertura automatizada en pytest.",
     r1_desc: "Filtro de catálogo en 3 etapas sin tokens, cálculo de margen neto, guarda anti-SSRF y alertas de bajada de precio en SQLite WAL.",
     r2_desc: "NLU bilingüe ES/EN sin tokens, máquina de estados de cualificación de leads, filtro anti-spam e idempotencia atómica de webhooks.",
@@ -156,6 +169,7 @@ const I18N = {
     r6_desc: "Parser de facturas multiformato (JSON, XML UBL/Facturae, OCR), conciliación 3 vías PO/GRN con score de riesgo 0-100, IBAN MOD-97 y ledger inmutable con cadena de hashes SHA-256.",
     r7_desc: "Suite de benchmarks sin dependencias que mide latencia p50/p95/p99 en nanosegundos, concurrencia SQLite WAL a 50 y 16 hilos, y 122 payloads Red-Team.",
     r8_desc: "Ingesta industrial por Telegram con dedup atómica update_id de 64 bits en WAL, extracción ES/EN de fallos y equipos, manuales FTS5 y citas [manual_id#section].",
+    r9_desc: "Verificador RAG sin dependencias en Python 3.11+ que exige citas [doc_id#section], números sensibles al locale (1,125 vs 1.125), control de polaridad y scorecards PASS/ABSTAIN/BLOCK.",
     est_title: "Calculadora de Hitos a Precio Cerrado",
     est_desc: "Configura tu entregable para estimar hitos transparentes y copiar un resumen técnico listo para enviar.",
     lbl_track: "Línea de Automatización",
@@ -176,6 +190,7 @@ const I18N = {
     opt_track_api: "Gateway FastAPI en Producción + Auth + Docker",
     opt_track_invoice: "Conciliación de Facturas 3-Vías y Ledger Hash",
     opt_track_maintenance: "Bot Telegram de Mantenimiento y RAG FTS5",
+    opt_track_rag_eval: "Gate Anti-Alucinación RAG y Suite Golden-Set QA",
     opt_tier_mvp: "MVP Rápido CLI / Módulo Core (2–5 días)",
     opt_tier_prod: "Listo para Producción + DB + Webhooks",
     opt_tier_ent: "Multifuente / Integraciones a Medida",
@@ -207,6 +222,7 @@ let botSession = { lang: currentLang, state: "new", service_need: null, estimate
 let lastBotIntent = "init";
 let seenMaintUpdateIds = new Set();
 let lastMaintResult = null;
+let lastGateResult = null;
 
 function applyLang(lang) {
   currentLang = lang;
@@ -242,6 +258,7 @@ function applyLang(lang) {
     renderBotState(lastBotIntent);
     updateInvoice();
     if (lastMaintResult) renderMaintenanceResult(lastMaintResult);
+    if (lastGateResult) renderGateResult(lastGateResult);
     updateEstimator();
   }
 }
@@ -487,7 +504,50 @@ document.querySelectorAll(".maint-preset").forEach((btn) => {
   });
 });
 
-/* 6. Estimator */
+/* 6. Deterministic RAG Hallucination & Locale Gate */
+function renderGateResult(res) {
+  lastGateResult = res;
+  const badge = document.getElementById("gate-badge");
+  if (res.verdict === "PASS") {
+    badge.textContent = currentLang === "es"
+      ? `PASS · FIDELIDAD ${res.faithfulness_score.toFixed(2)}`
+      : `PASS · FAITHFULNESS ${res.faithfulness_score.toFixed(2)}`;
+    badge.className = "status-badge status-ok";
+  } else if (res.verdict === "ABSTAIN") {
+    badge.textContent = currentLang === "es"
+      ? "ABSTENCIÓN LIMPIA · SIN ALUCINACIÓN"
+      : "CLEAN ABSTAIN · ZERO HALLUCINATION";
+    badge.className = "status-badge status-warn";
+  } else {
+    badge.textContent = currentLang === "es"
+      ? `ALUCINACIÓN BLOQUEADA · ${res.violations.length} FALLO(S)`
+      : `HALLUCINATION BLOCKED · ${res.violations.length} VIOLATION(S)`;
+    badge.className = "status-badge status-bad";
+  }
+  document.getElementById("gate-json").textContent = JSON.stringify(res, null, 2);
+}
+
+function runGateSim() {
+  const res = evaluateRagHallucinationGate({
+    citationRef: document.getElementById("gate-ref").value,
+    sourceText: document.getElementById("gate-src").value,
+    answer: document.getElementById("gate-ans").value,
+  });
+  renderGateResult(res);
+}
+
+document.getElementById("gate-run").addEventListener("click", runGateSim);
+document.getElementById("gate-form").addEventListener("input", runGateSim);
+document.querySelectorAll(".gate-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById("gate-ref").value = btn.dataset.ref;
+    document.getElementById("gate-src").value = btn.dataset.src;
+    document.getElementById("gate-ans").value = btn.dataset.ans;
+    runGateSim();
+  });
+});
+
+/* 7. Estimator */
 let lastEstimate = null;
 function formatEstMoney(amount, currency = "USD") {
   const curr = normalizeCurrency(currency);
@@ -584,5 +644,6 @@ updateRag();
 renderBotState("init");
 updateInvoice();
 runMaintenanceSim();
+runGateSim();
 updateEstimator();
 isBooted = true;

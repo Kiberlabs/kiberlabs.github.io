@@ -80,6 +80,7 @@ export const I18N = {
     opt_track_rag: "Zero-Hallucination B2B Legal/Policy RAG Engine",
     opt_track_invoice: "B2B 3-Way Invoice Reconciliation & Hash Ledger",
     opt_track_maintenance: "Telegram Maintenance & Manual FTS5 RAG Bot",
+    opt_track_rag_eval: "RAG Hallucination Gate & Golden-Set QA Harness",
     opt_track_video: "Automated 9:16 FFmpeg & ASS Video Pipeline",
     ph_ms_name: "Milestone",
     aria_ms_name: "Milestone name",
@@ -163,6 +164,7 @@ export const I18N = {
     opt_track_rag: "Motor RAG B2B Legal/Normativo Sin Alucinaciones",
     opt_track_invoice: "Conciliación de Facturas 3-Vías y Ledger Hash",
     opt_track_maintenance: "Bot Telegram de Mantenimiento y RAG FTS5",
+    opt_track_rag_eval: "Gate Anti-Alucinación RAG y Suite Golden-Set QA",
     opt_track_video: "Pipeline Automatizado 9:16 FFmpeg y Subtítulos .ASS",
     ph_ms_name: "Hito",
     aria_ms_name: "Nombre del hito",
@@ -406,6 +408,44 @@ export const PRESETS = {
       milestones: [
         { name: "H1 · WAL Dedup y Extractor ES/EN", deliv: "Almacén SQLite WAL, idempotencia update_id 64-bit y parser de fallos", eta: "Día 2", amount: 500 },
         { name: "H2 · RAG FTS5, CLI y CI", deliv: "Buscador FTS5 sanitizado, citas inline, pytest y GitHub Actions CI", eta: "Día 4", amount: 500 },
+      ],
+    },
+  },
+  rag_eval: {
+    en: {
+      title: "Deterministic RAG Hallucination Gate & Golden-Set QA Harness",
+      scope: "Deliver a zero-dependency Python 3.11+ deterministic verification layer sitting in front of existing LLM/RAG pipelines: enforces inline [doc_id#section] citation grounding, locale-aware numeric/currency/date checking (failing closed on ambiguous EU/US 1,125 vs 1.125 mismatches), normative tag & polarity checks, and automated CI Golden-Set scorecards (JSON/MD/CSV).",
+      criteria: [
+        "Inline [doc_id#section] verifier blocks unknown, malformed, or ungrounded claims deterministically.",
+        "Locale-aware numeric guard resolves EU/US decimal context and fails closed on ambiguous 1,125 vs 1.125 mismatches.",
+        "Golden-Set CLI exports formula-safe CSV/JSON/Markdown scorecards with PASS / ABSTAIN / HALLUCINATION_BLOCKED verdicts.",
+        "Full pytest suite passes in GitHub Actions CI across Python 3.11 and 3.12 with zero runtime dependencies.",
+      ],
+      oos: [
+        "Rewriting upstream proprietary LLM prompts or hosting external vector database clusters.",
+        "Legal/tax advisory sign-off by licensed counsel or official AEAT filing submission.",
+      ],
+      milestones: [
+        { name: "M1 · Citation, Locale & Polarity Verifier", deliv: "Deterministic verifier core, SQLite WAL/FTS5 corpus store & regression fixtures", eta: "Day 2", amount: 500 },
+        { name: "M2 · Golden-Set CLI, Scorecards & CI", deliv: "Batch eval runner, JSON/MD/CSV scorecards, pytest suite & GitHub Actions CI", eta: "Day 4", amount: 500 },
+      ],
+    },
+    es: {
+      title: "Gate Determinista Anti-Alucinación RAG y Suite Golden-Set QA",
+      scope: "Entregar una capa de verificación determinista en Python 3.11+ sin dependencias externas delante de pipelines LLM/RAG existentes: exige citas inline [doc_id#section], validación numérica/moneda/fecha sensible al locale (fallo cerrado ante ambigüedades EU/US 1,125 vs 1.125), control de normas y polaridad, y scorecards automatizados Golden-Set en CI (JSON/MD/CSV).",
+      criteria: [
+        "Verificador inline [doc_id#section] bloquea citas inventadas, malformadas o afirmaciones sin soporte.",
+        "Guarda numérica sensible al locale resuelve decimales EU/US y falla en cerrado ante cruces 1,125 vs 1.125.",
+        "CLI Golden-Set exporta scorecards JSON/Markdown/CSV anti-fórmula con veredictos PASS / ABSTAIN / HALLUCINATION_BLOCKED.",
+        "Suite pytest aprobada al 100% en GitHub Actions CI (Python 3.11 y 3.12) con cero dependencias externas.",
+      ],
+      oos: [
+        "Reescritura de prompts propietarios de terceros o alojamiento de clusters vectoriales gestionados.",
+        "Asesoramiento fiscal/legal vinculante o presentación telemática directa ante la AEAT.",
+      ],
+      milestones: [
+        { name: "H1 · Verificador de Citas, Locale y Polaridad", deliv: "Núcleo determinista, almacén SQLite WAL/FTS5 y fixtures de regresión", eta: "Día 2", amount: 500 },
+        { name: "H2 · CLI Golden-Set, Scorecards y CI", deliv: "Runner de evaluación por lotes, scorecards JSON/MD/CSV, pytest y CI", eta: "Día 4", amount: 500 },
       ],
     },
   },
@@ -707,6 +747,14 @@ function getTierLabel(lang, tier) {
   return d.tier_prod;
 }
 
+export function getTodayIsoDate(now = new Date()) {
+  const d = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function buildMarkdownSowFromState(state = {}, opts = {}) {
   const lang = opts.lang === "es" || state.lang === "es" ? "es" : "en";
   const curr = normalizeCurrency(opts.currency ?? state.currency);
@@ -738,7 +786,7 @@ export function buildMarkdownSowFromState(state = {}, opts = {}) {
     `## ${mdLine(state.project || d.default_project)}`,
     "",
     `- **${d.meta_client}:** ${mdLine(state.client || d.default_client)} (${mdLine(state.contact || d.default_contact)})`,
-    `- **${d.meta_ref}:** ${mdCodeSpan(state.ref || "KL-SOW-2026-01")} | **${d.meta_date}:** ${mdLine(state.date || "2026-11-22")}`,
+    `- **${d.meta_ref}:** ${mdCodeSpan(state.ref || "KL-SOW-2026-01")} | **${d.meta_date}:** ${mdLine(state.date || getTodayIsoDate())}`,
     `- **${d.meta_total}:** **${formatMoney(total, curr)}** (${curr} · ${d.meta_model_val})`,
     `- **${d.meta_tier}:** ${mdLine(getTierLabel(lang, tier))} | **${d.meta_docker}:** ${dockerStatus} | **${d.meta_ci}:** ${ciStatus}`,
     "",
@@ -899,7 +947,7 @@ export function initSowApp() {
       contact: document.getElementById("sow-contact").value.trim() || d.default_contact,
       project: document.getElementById("sow-proj").value.trim() || d.default_project,
       ref: document.getElementById("sow-ref").value.trim() || "KL-SOW-2026-01",
-      date: document.getElementById("sow-date").value || "2026-11-22",
+      date: document.getElementById("sow-date").value || getTodayIsoDate(),
       scope: document.getElementById("sow-scope").value.trim(),
       criteria: lines("sow-criteria"),
       oos: lines("sow-oos"),
@@ -1135,6 +1183,9 @@ export function initSowApp() {
   if (dockerEl) dockerEl.checked = bridge.includeDocker;
   if (ciEl) ciEl.checked = bridge.includeCi;
   if (currEl) currEl.value = activeCurrency;
+
+  const dateEl = document.getElementById("sow-date");
+  if (dateEl && !dateEl.value) dateEl.value = getTodayIsoDate();
 
   applyLang(currentLang);
   isBooted = true;

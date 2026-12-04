@@ -1029,6 +1029,8 @@ footer {
   background: #f1f5f9;
   color: #0f172a;
   font-weight: 700;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .sow-table tfoot td {

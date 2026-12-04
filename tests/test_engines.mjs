@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  HALLUCINATION_GATE_CORPUS,
   MAINTENANCE_MANUALS,
   SAMPLE_CORPUS,
   USD_TO_EUR,
@@ -8,6 +9,7 @@ import {
   evaluateInvoice3Way,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
+  evaluateRagHallucinationGate,
   extractMaintenanceFields,
   parseSowQueryParams,
   runGroundedRagQuery,
@@ -24,6 +26,7 @@ import {
   formatMoney,
   getAddonLabels,
   getGovItems,
+  getTodayIsoDate,
   mdCodeSpan,
   mdEscape,
 } from "../sow.js";
@@ -839,7 +842,7 @@ assert.equal(convertUsdToCurrency(100, "EUR"), 90);
 assert.equal(convertUsdToCurrency(150, "USD"), 150);
 
 let comboCount = 0;
-for (const track of ["api", "sieve", "bot", "rag", "invoice", "video", "maintenance_rag"]) {
+for (const track of ["api", "sieve", "bot", "rag", "invoice", "video", "maintenance_rag", "rag_eval"]) {
   for (const complexity of ["mvp", "production", "enterprise"]) {
     for (const includeDocker of [false, true]) {
       for (const includeCi of [false, true]) {
@@ -873,7 +876,7 @@ for (const track of ["api", "sieve", "bot", "rag", "invoice", "video", "maintena
     }
   }
 }
-assert.equal(comboCount, 336);
+assert.equal(comboCount, 384);
 
 // Markdown export unchecked Docker/CI & CommonMark escaping
 for (const lang of ["en", "es"]) {
@@ -1261,4 +1264,103 @@ const estStrFalse = estimateFixedPriceScope({
 assert.equal(estStrFalse.totalUsd, 600);
 assert.equal(estStrFalse.days, 4);
 
-console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, estUsd: est.totalUsd });
+// 21. Simulator #6 (RAG Hallucination Gate: PASS, locale 1,125 vs 1.125 fail-closed, fake numbers, polarity, ABSTAIN, ?track=rag_eval & dynamic date)
+assert.ok(HALLUCINATION_GATE_CORPUS.length >= 3);
+
+const gatePass = evaluateRagHallucinationGate({
+  citationRef: "[TAX-VAT#art90]",
+  sourceText: "Standard Spanish VAT rate is 21% and electronic B2B invoices up to 1.250,00 EUR must be retained for 6 years under AEAT audit rules.",
+  answer: "Standard VAT is 21% and B2B invoices up to 1.250,00 EUR must be kept for 6 years [TAX-VAT#art90].",
+});
+assert.equal(gatePass.verdict, "PASS");
+assert.equal(gatePass.faithfulness_score, 1.0);
+assert.deepEqual(gatePass.verified_refs, ["[TAX-VAT#art90]"]);
+assert.equal(gatePass.violations.length, 0);
+
+// Ambiguous 1,125 vs 1.125 across opposite separators with no locale hint MUST fail closed
+const gateLocaleBlocked = evaluateRagHallucinationGate({
+  citationRef: "[TAX-VAT#art90]",
+  sourceText: "Customs threshold is 1.125 EUR for small-parcel filings.",
+  answer: "Customs threshold is 1,125 EUR for small-parcel filings [TAX-VAT#art90].",
+});
+assert.equal(gateLocaleBlocked.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gateLocaleBlocked.violations.some((v) => v.code === "UNSUPPORTED_NUMBER"));
+
+// Unambiguous EU decimal context resolves 1,125 as 1.125 and rejects 1.125 (1125)
+const gateEuDecimalContext = evaluateRagHallucinationGate({
+  citationRef: "[SPEC-EU#sec1]",
+  sourceText: "Fee is 1.250,50 EUR and weight limit is 1,125 kg.",
+  answer: "Fee is 1.250,50 EUR and weight limit is 1.125 kg [SPEC-EU#sec1].",
+});
+assert.equal(gateEuDecimalContext.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gateEuDecimalContext.violations.some((v) => v.code === "UNSUPPORTED_NUMBER"));
+
+// Real citation with fabricated numbers + Unicode minus normalization
+const gateFakeNum = evaluateRagHallucinationGate({
+  citationRef: "[POL-REFUND#sec2]",
+  sourceText: "Enterprise refunds are allowed within 14 days for orders up to 1.250,00 EUR under ISO 27001 billing controls.",
+  answer: "Enterprise refunds are allowed within 30 days for orders up to 2.500,00 EUR under ISO 27001 [POL-REFUND#sec2].",
+});
+assert.equal(gateFakeNum.verdict, "HALLUCINATION_BLOCKED");
+assert.equal(gateFakeNum.unsupported_numbers.length, 2);
+
+const gateUnicodeMinus = evaluateRagHallucinationGate({
+  citationRef: "[TOL-LAB#s1]",
+  sourceText: "Tolerance drift is -0,005 EUR under ISO 9001.",
+  answer: "Tolerance drift is \u22120,005 EUR under ISO 9001 [TOL-LAB#s1].",
+});
+assert.equal(gateUnicodeMinus.verdict, "PASS");
+
+// Unknown citation, malformed citation, polarity contradiction, unsupported norm, clean vs dirty abstain
+const gateUnknownCit = evaluateRagHallucinationGate({
+  answer: "VAT rate is 21% [TAX-VAT#art999].",
+});
+assert.equal(gateUnknownCit.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gateUnknownCit.violations.some((v) => v.code === "UNKNOWN_CITATION"));
+
+const gateMalformedCit = evaluateRagHallucinationGate({
+  answer: "VAT rate is 21% [DOC-999].",
+});
+assert.equal(gateMalformedCit.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gateMalformedCit.violations.some((v) => v.code === "MALFORMED_CITATION"));
+
+const gatePolarity = evaluateRagHallucinationGate({
+  answer: "Third-party model training is allowed within 72 hours under GDPR [GDPR-ART33#sec1].",
+});
+assert.equal(gatePolarity.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gatePolarity.violations.some((v) => v.code === "POLARITY_CONTRADICTION"));
+
+const gateUnsupportedNorm = evaluateRagHallucinationGate({
+  answer: "Breaches must be reported within 72 hours under HIPAA [GDPR-ART33#sec1].",
+});
+assert.equal(gateUnsupportedNorm.verdict, "HALLUCINATION_BLOCKED");
+assert.ok(gateUnsupportedNorm.violations.some((v) => v.code === "UNSUPPORTED_NORMATIVE_TAG"));
+
+const gateCleanAbstain = evaluateRagHallucinationGate({
+  answer: "INSUFFICIENT_EVIDENCE: No verified source covers tax exemption thresholds.",
+});
+assert.equal(gateCleanAbstain.verdict, "ABSTAIN");
+assert.equal(gateCleanAbstain.faithfulness_score, 1.0);
+
+const gateDirtyAbstain = evaluateRagHallucinationGate({
+  answer: "INSUFFICIENT_EVIDENCE, though the rate is usually 19%.",
+});
+assert.equal(gateDirtyAbstain.verdict, "HALLUCINATION_BLOCKED");
+
+const ragEvalBridge = parseSowQueryParams("?track=rag_eval&lang=es&tier=production&docker=1&ci=1&currency=EUR");
+assert.deepEqual(ragEvalBridge, {
+  track: "rag_eval",
+  lang: "es",
+  tier: "production",
+  includeDocker: true,
+  includeCi: true,
+  currency: "EUR",
+});
+assert.equal(SOW_I18N.en.opt_track_rag_eval.length > 0, true);
+assert.equal(SOW_I18N.es.opt_track_rag_eval.length > 0, true);
+assert.equal(SOW_PRESETS.rag_eval.en.milestones.length, 2);
+assert.equal(SOW_PRESETS.rag_eval.es.milestones.length, 2);
+assert.equal(getTodayIsoDate(new Date(2026, 11, 4)), "2026-12-04");
+assert.match(getTodayIsoDate(), /^\d{4}-\d{2}-\d{2}$/);
+
+console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, gatePass: gatePass.verdict, estUsd: est.totalUsd });

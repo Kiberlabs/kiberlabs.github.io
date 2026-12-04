@@ -9,7 +9,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kiberlabs.github.io/" />
   <meta property="og:title" content="KiberLabs — AI &amp; Python B2B Automation Studio" />
-  <meta property="og:description" content="8 CI-verified Python 3.11+ open-source engines, live browser sandboxes, 122-payload Red-Team benchmarks, Trust Center &amp; fixed-price SOW PDF generator." />
+  <meta property="og:description" content="9 CI-verified Python 3.11+ open-source engines, 6 live browser sandboxes, 587+ pytest &amp; 122-payload Red-Team benchmarks, Trust Center &amp; fixed-price SOW PDF generator." />
   <meta property="og:image" content="https://kiberlabs.github.io/assets/kiberlabs_logo_oficial.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="KiberLabs — AI &amp; Python B2B Automation Studio" />
@@ -41,6 +41,7 @@
       "FastAPI Microservices",
       "SQLite WAL",
       "B2B Grounded RAG",
+      "RAG Hallucination Verification",
       "Invoice Reconciliation",
       "Docker CI/CD"
     ],
@@ -63,7 +64,8 @@
       "https://github.com/Kiberlabs/kiberlabs-automation-api",
       "https://github.com/Kiberlabs/b2b-invoice-reconciliation-engine",
       "https://github.com/Kiberlabs/kiberlabs-benchmarks",
-      "https://github.com/Kiberlabs/telegram-maintenance-rag-bot"
+      "https://github.com/Kiberlabs/telegram-maintenance-rag-bot",
+      "https://github.com/Kiberlabs/rag-eval-hallucination-gate"
     ]
   }
   </script>
@@ -120,11 +122,11 @@
         </div>
         <div class="metrics-bar">
           <div class="metric-card">
-            <strong><a href="benchmarks.html" style="color:inherit;text-decoration:none;">8 / 8 CI</a></strong>
+            <strong><a href="benchmarks.html" style="color:inherit;text-decoration:none;">9 / 9 CI</a></strong>
             <span data-i18n="m_ci">GitHub Actions Passing (Py 3.11 &amp; 3.12)</span>
           </div>
           <div class="metric-card">
-            <strong>454+ Tests</strong>
+            <strong>587+ Tests</strong>
             <span data-i18n="m_tests">Automated pytest &amp; Security Guards</span>
           </div>
           <div class="metric-card">
@@ -153,6 +155,7 @@
             <button id="btn-tab-bot" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-bot" tabindex="-1" data-tab="tab-bot" type="button" data-i18n="tab_bot">3. 24/7 Lead Bot Simulator</button>
             <button id="btn-tab-invoice" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-invoice" tabindex="-1" data-tab="tab-invoice" type="button" data-i18n="tab_invoice">4. Invoice 3-Way &amp; IBAN Auditor</button>
             <button id="btn-tab-maintenance" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-maintenance" tabindex="-1" data-tab="tab-maintenance" type="button" data-i18n="tab_maintenance">5. Maintenance RAG Bot</button>
+            <button id="btn-tab-gate" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gate" tabindex="-1" data-tab="tab-gate" type="button" data-i18n="tab_gate">6. RAG Hallucination Gate</button>
           </div>
 
           <!-- TAB 1: Margin Sieve -->
@@ -305,6 +308,39 @@
               <pre id="maint-json" class="code-out" aria-live="polite"></pre>
             </div>
           </div>
+
+          <!-- TAB 6: Deterministic RAG Hallucination & Locale Gate -->
+          <div id="tab-gate" class="tab-panel" role="tabpanel" aria-labelledby="btn-tab-gate" tabindex="0" hidden>
+            <div>
+              <div class="chip-row">
+                <button class="chip gate-preset" type="button" data-ref="[TAX-VAT#art90]" data-src="Standard Spanish VAT rate is 21% and electronic B2B invoices up to 1.250,00 EUR must be retained for 6 years under AEAT audit rules." data-ans="Standard VAT is 21% and B2B invoices up to 1.250,00 EUR must be kept for 6 years [TAX-VAT#art90].">Grounded Claim (PASS)</button>
+                <button class="chip gate-preset" type="button" data-ref="[TAX-VAT#art90]" data-src="Customs threshold is 1.125 EUR for small-parcel filings." data-ans="Customs threshold is 1,125 EUR for small-parcel filings [TAX-VAT#art90].">Locale: 1,125 vs 1.125 (BLOCKED)</button>
+                <button class="chip gate-preset" type="button" data-ref="[POL-REFUND#sec2]" data-src="Enterprise refunds are allowed within 14 days for orders up to 1.250,00 EUR under ISO 27001 billing controls." data-ans="Enterprise refunds are allowed within 30 days for orders up to 2.500,00 EUR under ISO 27001 [POL-REFUND#sec2].">Fake Number, Real Citation (BLOCKED)</button>
+                <button class="chip gate-preset" type="button" data-ref="[GDPR-ART33#sec1]" data-src="Confirmed personal data breaches must be reported within 72 hours under GDPR; unauthorized third-party model training is strictly prohibited." data-ans="INSUFFICIENT_EVIDENCE: No verified source covers tax exemption thresholds.">Clean Abstain (ABSTAIN)</button>
+              </div>
+              <form id="gate-form" class="form-grid">
+                <div class="field full">
+                  <label for="gate-ref" data-i18n="lbl_gate_ref">Indexed Source Citation ID</label>
+                  <input id="gate-ref" type="text" value="[TAX-VAT#art90]" />
+                </div>
+                <div class="field full">
+                  <label for="gate-src" data-i18n="lbl_gate_src">Indexed Ground-Truth Source Chunk</label>
+                  <textarea id="gate-src" rows="2">Standard Spanish VAT rate is 21% and electronic B2B invoices up to 1.250,00 EUR must be retained for 6 years under AEAT audit rules.</textarea>
+                </div>
+                <div class="field full">
+                  <label for="gate-ans" data-i18n="lbl_gate_ans">LLM Draft Answer to Gate</label>
+                  <textarea id="gate-ans" rows="2">Standard VAT is 21% and B2B invoices up to 1.250,00 EUR must be kept for 6 years [TAX-VAT#art90].</textarea>
+                </div>
+              </form>
+              <div style="margin-top: 12px;">
+                <button id="gate-run" class="btn btn-primary" type="button" data-i18n="btn_gate_run">Run Hallucination Gate</button>
+              </div>
+            </div>
+            <div class="output-pane">
+              <span id="gate-badge" class="status-badge status-ok" aria-live="polite">PASS · 1.00</span>
+              <pre id="gate-json" class="code-out" aria-live="polite"></pre>
+            </div>
+          </div>
         </div>
         <div class="cta-row" style="margin-top: 20px; margin-bottom: 0;">
           <a href="#estimator" class="btn btn-primary" data-i18n="cta_estimator">Estimate Fixed-Price Scope</a>
@@ -316,7 +352,7 @@
     <section id="portfolio">
       <div class="container">
         <div class="section-head">
-          <h2 data-i18n="pf_title">8 Open-Source Production Reference Engines</h2>
+          <h2 data-i18n="pf_title">9 Open-Source Production Reference Engines</h2>
           <p data-i18n="pf_desc">Every repository runs live GitHub Actions CI across Python 3.11 &amp; 3.12 with deterministic pytest coverage.</p>
         </div>
 
@@ -424,6 +460,19 @@
               <a href="https://github.com/Kiberlabs/telegram-maintenance-rag-bot" target="_blank" rel="noopener">github.com/Kiberlabs/telegram-maintenance-rag-bot →</a>
             </div>
           </article>
+
+          <article class="repo-card">
+            <img class="cover" src="assets/cover_09_rag_eval_gate.jpg" alt="RAG Eval and Hallucination Gate" width="896" height="500" loading="lazy" />
+            <div class="repo-body">
+              <div class="repo-top">
+                <h3>09 · RAG Eval &amp; Hallucination Gate</h3>
+                <img src="https://github.com/Kiberlabs/rag-eval-hallucination-gate/actions/workflows/ci.yml/badge.svg" alt="CI status for rag-eval-hallucination-gate" width="104" height="20" />
+              </div>
+              <p data-i18n="r9_desc">Zero-dependency Python 3.11+ RAG verifier enforcing inline [doc_id#section] citations, locale-aware numbers (1,125 vs 1.125), polarity checks, and PASS/ABSTAIN/BLOCK scorecards.</p>
+              <div class="tags"><span class="tag">Zero-Deps Py</span><span class="tag">Locale-Aware</span><span class="tag">[id#sec] Gate</span><span class="tag">87 pytest</span></div>
+              <a href="https://github.com/Kiberlabs/rag-eval-hallucination-gate" target="_blank" rel="noopener">github.com/Kiberlabs/rag-eval-hallucination-gate →</a>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -446,6 +495,7 @@
                 <option value="api" selected data-i18n="opt_track_api">Production FastAPI + Auth + Docker Gateway</option>
                 <option value="invoice" data-i18n="opt_track_invoice">B2B 3-Way Invoice Reconciliation &amp; Hash Ledger</option>
                 <option value="maintenance_rag" data-i18n="opt_track_maintenance">Telegram Maintenance &amp; Manual FTS5 RAG Bot</option>
+                <option value="rag_eval" data-i18n="opt_track_rag_eval">RAG Hallucination Gate &amp; Golden-Set QA Harness</option>
               </select>
             </div>
             <div class="field full">

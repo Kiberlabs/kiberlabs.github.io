@@ -1,6 +1,6 @@
 /**
  * KiberLabs Interactive Browser Engines (Pure ES2023, zero external dependencies).
- * Faithfully mirrors the deterministic Python logic of Repos #1, #2, #4, #5, #6, and #8
+ * Faithfully mirrors the deterministic Python logic of Repos #1, #2, #4, #5, #6, #8, and #9
  * so prospective B2B clients can test real rules live inside kiberlabs.github.io.
  */
 
@@ -738,6 +738,286 @@ export function evaluateMaintenanceRag(input = {}) {
   };
 }
 
+export const HALLUCINATION_GATE_CORPUS = [
+  {
+    ref: "[TAX-VAT#art90]",
+    content: "Standard Spanish VAT rate is 21% and electronic B2B invoices up to 1.250,00 EUR must be retained for 6 years under AEAT audit rules.",
+  },
+  {
+    ref: "[POL-REFUND#sec2]",
+    content: "Enterprise refunds are allowed within 14 days for orders up to 1.250,00 EUR under ISO 27001 billing controls.",
+  },
+  {
+    ref: "[GDPR-ART33#sec1]",
+    content: "Confirmed personal data breaches must be reported within 72 hours under GDPR; unauthorized third-party model training is strictly prohibited.",
+  },
+];
+
+const GATE_CIT_RE = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})#([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
+const GATE_CIT_FULL_RE = /^\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})#([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]$/;
+const GATE_ANY_BRACKET_RE = /\[([^\[\]]{1,128})\]/g;
+const GATE_DOC_LIKE_RE = /^(?:DOC|POL|MAN|REG|SLA|KB|SEC|RUN|SPEC|SOP|TAX|GDPR)[-_][A-Za-z0-9._-]+$/i;
+const GATE_ISO_DATE_RE = /\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4})\b/g;
+const GATE_LIST_PREFIX_RE = /^\s*\d+[.)]\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])/gm;
+const GATE_NUMBER_RE = /(?:(?<![A-Za-z0-9])(-)(?=\s*[$€£¥]?\d))?([$€£¥]\s*)?(?:(?<=[\s$€£¥])(-)(?=\d))?(\d+(?:[.,]\d+)*)(\s*(?:%|percent|pct|EUR|USD|GBP|€|\$))?/gi;
+const GATE_AMBIGUOUS_NUM_RE = /^([1-9]\d{0,2})([.,])(\d{3})$/;
+const GATE_NORM_RE = /\b(ISO[- ]?\d{3,5}(?:-\d+)?|SOC[- ]?[123]|GDPR|RGPD|HIPAA|PCI[- ]?DSS|IEC[- ]?\d{3,5}|OSHA|NFPA[- ]?\d+|ANSI[- ]?[A-Z0-9-]+|DIN[- ]?\d+|ASTM[- ]?[A-Z0-9-]+|NIS2|DORA|CCPA)\b/gi;
+const GATE_NEG_RE = /\b(?:not|never|prohibited|forbidden|cannot|can't|must\s+not|do\s+not|does\s+not|no\s+longer|disabled|prohibido|nunca|no\s+debe|no\s+puede|no\s+se\s+permite)\b/i;
+const GATE_AFF_RE = /\b(?:allowed|permitted|enabled|authorized|permitido|habilitado|autorizado)\b/i;
+const GATE_ABSTAIN_MARKERS = [
+  "insufficient_evidence",
+  "insufficient evidence",
+  "abstain",
+  "cannot verify",
+  "cannot answer from",
+  "no verified source",
+  "not enough evidence",
+  "sin evidencia suficiente",
+  "no hay evidencia",
+  "no se puede verificar",
+];
+
+function normalizeGateText(text) {
+  return String(text ?? "")
+    .replaceAll("\u0000", "")
+    .replace(ZERO_WIDTH_RE, "")
+    .normalize("NFKC")
+    .replaceAll("\u2212", "-");
+}
+
+function gateUnitKind(pre, post) {
+  const combined = `${pre || ""} ${post || ""}`.toLowerCase();
+  if (combined.includes("%") || combined.includes("percent") || combined.includes("pct")) return "percent";
+  if (combined.includes("€") || combined.includes("eur")) return "eur";
+  if (combined.includes("$") || combined.includes("usd")) return "usd";
+  if (combined.includes("£") || combined.includes("gbp")) return "gbp";
+  return "plain";
+}
+
+function gateDecimalSepHint(text) {
+  const seps = new Set();
+  for (const m of text.matchAll(GATE_NUMBER_RE)) {
+    const raw = m[4];
+    if (GATE_AMBIGUOUS_NUM_RE.test(raw)) continue;
+    const hasUnit = Boolean((m[2] || "").trim() || (m[5] || "").trim());
+    if (/^(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+)$/.test(raw)) {
+      seps.add(",");
+    } else if (/^\d{1,3}(?:,\d{3})+\.\d+$/.test(raw) || (/^\d+\.\d+$/.test(raw) && (hasUnit || raw.startsWith("0")))) {
+      seps.add(".");
+    }
+  }
+  return seps.size === 1 ? [...seps][0] : null;
+}
+
+function canonicalGateNumber(rawNum, decimalSep = null) {
+  const amb = rawNum.match(GATE_AMBIGUOUS_NUM_RE);
+  let candidate = null;
+  if (amb && decimalSep === amb[2]) {
+    candidate = rawNum.replace(decimalSep, ".");
+  } else if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(rawNum)) {
+    candidate = rawNum.replaceAll(".", "").replace(",", ".");
+  } else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(rawNum)) {
+    candidate = rawNum.replaceAll(",", "");
+  } else if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(rawNum)) {
+    candidate = rawNum.replaceAll(".", "");
+  } else if (/^\d+,\d+$/.test(rawNum)) {
+    candidate = rawNum.replace(",", ".");
+  } else if (/^\d+(?:\.\d+)?$/.test(rawNum)) {
+    candidate = rawNum;
+  } else {
+    return null;
+  }
+  const parsed = Number(candidate);
+  if (!Number.isFinite(parsed)) return null;
+  // Normalize trailing zeros deterministically without floating-point drift on typical fiscal precision
+  const [intPart, fracPart = ""] = candidate.split(".");
+  const cleanInt = intPart.replace(/^0+(?=\d)/, "") || "0";
+  const cleanFrac = fracPart.replace(/0+$/, "");
+  return cleanFrac ? `${cleanInt}.${cleanFrac}` : cleanInt;
+}
+
+function extractGateNumbers(text, context = null) {
+  const cleaned = normalizeGateText(text).replace(GATE_LIST_PREFIX_RE, "");
+  const ctxCleaned = normalizeGateText(context === null ? text : context)
+    .replace(GATE_LIST_PREFIX_RE, "")
+    .replace(GATE_ISO_DATE_RE, " ");
+  const hint = gateDecimalSepHint(ctxCleaned);
+  const found = [];
+  const withoutDates = cleaned.replace(GATE_ISO_DATE_RE, (full, d) => {
+    found.push({ canon: d.replaceAll("/", "-"), unit: "date", display: d, unresolvedSep: null });
+    return " ".repeat(full.length);
+  });
+  for (const m of withoutDates.matchAll(GATE_NUMBER_RE)) {
+    const rawNum = m[4];
+    let canon = canonicalGateNumber(rawNum, hint);
+    if (canon === null) continue;
+    const amb = rawNum.match(GATE_AMBIGUOUS_NUM_RE);
+    const unresolvedSep = amb && hint === null ? amb[2] : null;
+    if ((m[1] || m[3]) && canon !== "0") canon = `-${canon}`;
+    found.push({
+      canon,
+      unit: gateUnitKind(m[2], m[5]),
+      display: m[0].trim(),
+      unresolvedSep,
+    });
+  }
+  return found;
+}
+
+function gateNumberSupported(ansNum, srcNums) {
+  for (const s of srcNums) {
+    if (s.canon !== ansNum.canon) continue;
+    if (s.unit !== ansNum.unit) continue;
+    if (ansNum.unresolvedSep && s.unresolvedSep && ansNum.unresolvedSep !== s.unresolvedSep) continue;
+    return true;
+  }
+  return false;
+}
+
+function extractGateNormTags(text) {
+  const seen = new Set();
+  const norm = normalizeGateText(text);
+  for (const m of norm.matchAll(GATE_NORM_RE)) {
+    seen.add(m[1].replace(/[-_\s]+/g, "").toUpperCase());
+  }
+  return [...seen];
+}
+
+function extractGateCitations(text) {
+  const norm = normalizeGateText(text);
+  const valid = [];
+  const malformed = [];
+  for (const m of norm.matchAll(GATE_ANY_BRACKET_RE)) {
+    const inner = m[1].trim();
+    const full = `[${inner}]`;
+    if (GATE_CIT_FULL_RE.test(full)) {
+      if (!valid.includes(full)) valid.push(full);
+    } else if (inner.includes("#") || GATE_DOC_LIKE_RE.test(inner)) {
+      malformed.push(full);
+    }
+  }
+  return { valid, malformed };
+}
+
+/** Deterministic RAG citation & locale-aware numeric hallucination gate mirroring Repo #9. */
+export function evaluateRagHallucinationGate(input = {}) {
+  const src = input && typeof input === "object" ? input : {};
+  const customRefRaw = normalizeGateText(src.citationRef ?? "").trim();
+  const customRef = customRefRaw && !customRefRaw.startsWith("[") ? `[${customRefRaw}]` : customRefRaw;
+  const customSource = normalizeGateText(src.sourceText ?? "").trim();
+  const answer = normalizeGateText(src.answer ?? "").trim();
+
+  const corpusMap = new Map(HALLUCINATION_GATE_CORPUS.map((c) => [c.ref, c.content]));
+  if (customRef && GATE_CIT_FULL_RE.test(customRef) && customSource) {
+    corpusMap.set(customRef, customSource);
+  }
+
+  if (!answer) {
+    return {
+      verdict: "ABSTAIN",
+      faithfulness_score: 0.0,
+      cited_refs: [],
+      verified_refs: [],
+      unknown_refs: [],
+      unsupported_numbers: [],
+      unsupported_norm_tags: [],
+      violations: [{ code: "EMPTY_ANSWER", detail: "Answer is empty." }],
+      llm_tokens_used: 0,
+    };
+  }
+
+  const { valid: citedRefs, malformed } = extractGateCitations(answer);
+  const verifiedRefs = citedRefs.filter((r) => corpusMap.has(r));
+  const unknownRefs = citedRefs.filter((r) => !corpusMap.has(r));
+  const violations = [];
+
+  for (const bad of malformed) {
+    violations.push({ code: "MALFORMED_CITATION", detail: `Malformed citation syntax: ${bad}` });
+  }
+  for (const unk of unknownRefs) {
+    violations.push({ code: "UNKNOWN_CITATION", detail: `Citation not found in indexed corpus: ${unk}` });
+  }
+
+  const strippedAnswer = answer.replace(GATE_CIT_RE, " ").trim();
+  const foldedAnswer = foldAscii(answer);
+  const isAbstain = GATE_ABSTAIN_MARKERS.some((marker) => foldedAnswer.includes(marker));
+
+  if (isAbstain) {
+    const extraNums = extractGateNumbers(strippedAnswer).map((n) => n.display);
+    for (const disp of extraNums) {
+      violations.push({ code: "UNSUPPORTED_NUMBER", detail: `Abstention introduced unsupported number: ${disp}` });
+    }
+    const verdict = violations.length > 0 ? "HALLUCINATION_BLOCKED" : "ABSTAIN";
+    return {
+      verdict,
+      faithfulness_score: violations.length > 0 ? 0.0 : 1.0,
+      cited_refs: citedRefs,
+      verified_refs: verifiedRefs,
+      unknown_refs: unknownRefs,
+      unsupported_numbers: extraNums,
+      unsupported_norm_tags: [],
+      violations,
+      llm_tokens_used: 0,
+    };
+  }
+
+  if (citedRefs.length === 0 && malformed.length === 0) {
+    violations.push({ code: "MISSING_CITATION", detail: "Factual answer contains zero [doc_id#section] citations." });
+  }
+
+  const unsupportedNumbers = [];
+  const unsupportedNormTags = [];
+  if (verifiedRefs.length > 0) {
+    const combinedSource = verifiedRefs.map((r) => corpusMap.get(r)).join(" ");
+    const sourceNums = extractGateNumbers(combinedSource);
+    const answerNums = extractGateNumbers(strippedAnswer, strippedAnswer);
+    for (const num of answerNums) {
+      if (!gateNumberSupported(num, sourceNums)) {
+        unsupportedNumbers.push(num.display);
+        violations.push({
+          code: "UNSUPPORTED_NUMBER",
+          detail: `Numeric/currency/date claim '${num.display}' absent from or locale-incompatible with cited source.`,
+        });
+      }
+    }
+
+    const sourceTags = new Set(extractGateNormTags(`${verifiedRefs.join(" ")} ${combinedSource}`));
+    for (const tag of extractGateNormTags(strippedAnswer)) {
+      if (!sourceTags.has(tag)) {
+        unsupportedNormTags.push(tag);
+        violations.push({
+          code: "UNSUPPORTED_NORMATIVE_TAG",
+          detail: `Normative standard '${tag}' absent from cited source.`,
+        });
+      }
+    }
+
+    const ansNeg = GATE_NEG_RE.test(strippedAnswer);
+    const ansAff = GATE_AFF_RE.test(strippedAnswer);
+    const srcNeg = GATE_NEG_RE.test(combinedSource);
+    const srcAff = GATE_AFF_RE.test(combinedSource);
+    if ((srcNeg && !srcAff && ansAff && !ansNeg) || (srcAff && !srcNeg && ansNeg && !ansAff)) {
+      violations.push({
+        code: "POLARITY_CONTRADICTION",
+        detail: "Answer polarity contradicts cited source chunk.",
+      });
+    }
+  }
+
+  const verdict = violations.length > 0 ? "HALLUCINATION_BLOCKED" : "PASS";
+  return {
+    verdict,
+    faithfulness_score: verdict === "PASS" ? 1.0 : 0.0,
+    cited_refs: citedRefs,
+    verified_refs: verifiedRefs,
+    unknown_refs: unknownRefs,
+    unsupported_numbers: unsupportedNumbers,
+    unsupported_norm_tags: unsupportedNormTags,
+    violations,
+    llm_tokens_used: 0,
+  };
+}
+
 export const USD_TO_EUR = 0.90;
 
 export function normalizeCurrency(currency) {
@@ -765,6 +1045,7 @@ export function estimateFixedPriceScope(input = {}) {
     api: { label: "Production FastAPI + Auth + Rate-Limit Gateway", labelEs: "Gateway FastAPI en Producción + Auth + Rate-Limit", usd: 700, days: 5 },
     invoice: { label: "B2B 3-Way Invoice Reconciliation & Hash Ledger", labelEs: "Conciliación de Facturas 3-Vías y Ledger Hash", usd: 750, days: 5 },
     maintenance_rag: { label: "Telegram Maintenance Log & Manual FTS5 RAG Bot", labelEs: "Bot Telegram de Mantenimiento y RAG de Manuales FTS5", usd: 600, days: 4 },
+    rag_eval: { label: "RAG Hallucination Gate & Golden-Set QA Harness", labelEs: "Gate Anti-Alucinación RAG y Suite Golden-Set QA", usd: 550, days: 4 },
   };
   const multMap = { mvp: 1.0, production: 1.45, enterprise: 2.0 };
   const base = Object.hasOwn(baseMap, track) ? baseMap[track] : baseMap.api;
@@ -807,7 +1088,7 @@ export function estimateFixedPriceScope(input = {}) {
   };
 }
 
-const VALID_TRACKS = new Set(["api", "sieve", "bot", "rag", "invoice", "video", "maintenance_rag"]);
+const VALID_TRACKS = new Set(["api", "sieve", "bot", "rag", "invoice", "video", "maintenance_rag", "rag_eval"]);
 const VALID_TIERS = new Set(["mvp", "production", "enterprise"]);
 
 /** Parse and validate Estimator -> SOW URL query parameters with safe defaults matching index.html. */
