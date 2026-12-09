@@ -222,9 +222,9 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
 
     tabs = [e for e in idx.elements if e["attrs"].get("role") == "tab"]
     panels = [e for e in idx.elements if e["attrs"].get("role") == "tabpanel"]
-    assert len(tabs) == 6 and len(panels) == 6
+    assert len(tabs) == 7 and len(panels) == 7
     assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "true") == 1
-    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 5
+    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 6
     panel_ids = {p["attrs"].get("id") for p in panels}
     tab_ids = {t["attrs"].get("id") for t in tabs}
     assert all(t["attrs"].get("aria-controls") in panel_ids for t in tabs)
@@ -234,7 +234,7 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
     assert by_id["bot-input"]["attrs"].get("aria-label")
     assert by_id["bot-log"]["attrs"].get("role") == "log"
     assert by_id["bot-log"]["attrs"].get("aria-live") == "polite"
-    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "gate-badge", "gate-json", "est-price"):
+    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "gate-badge", "gate-json", "legal-badge", "legal-json", "est-price"):
         assert by_id[live_id]["attrs"].get("aria-live") == "polite", f"#{live_id} missing aria-live='polite'"
 
     ci_badges = [e for e in idx.elements if e["tag"] == "img" and "badge.svg" in e["attrs"].get("src", "")]
@@ -669,3 +669,85 @@ def test_rag_hallucination_gate_simulator_sow_bridge_and_122_sync() -> None:
         assert "100+ payload" not in text
         assert "+100 " not in text
     assert "rag-eval-hallucination-gate" in trust_html and "rag-eval-hallucination-gate" in trust_js
+
+
+def test_legal_clause_audit_gate_simulator_contracts() -> None:
+    """Flow: verify Simulator #7 (#tab-legal), presets, labeled controls, EN/ES i18n keys, zero inline handlers, and engine wiring."""
+    idx = _parse_html("index.html")
+    by_id = {e["attrs"].get("id"): e for e in idx.elements if e["attrs"].get("id")}
+
+    btn_tab = by_id.get("btn-tab-legal")
+    assert btn_tab is not None, "Missing #btn-tab-legal tab button"
+    assert btn_tab["attrs"].get("role") == "tab"
+    assert btn_tab["attrs"].get("aria-selected") == "false"
+    assert btn_tab["attrs"].get("aria-controls") == "tab-legal"
+    assert btn_tab["attrs"].get("tabindex") == "-1"
+    assert btn_tab["attrs"].get("data-tab") == "tab-legal"
+    assert btn_tab["attrs"].get("data-i18n") == "tab_legal"
+
+    panel = by_id.get("tab-legal")
+    assert panel is not None, "Missing #tab-legal tab panel"
+    assert panel["attrs"].get("role") == "tabpanel"
+    assert panel["attrs"].get("aria-labelledby") == "btn-tab-legal"
+    assert panel["attrs"].get("tabindex") == "0"
+    assert "hidden" in panel["attrs"]
+
+    assert "legal-form" in by_id and by_id["legal-form"]["tag"] == "form"
+    assert by_id["legal-ref"]["tag"] == "input" and by_id["legal-ref"]["attrs"].get("type") == "text"
+    assert by_id["legal-date"]["tag"] == "input" and by_id["legal-date"]["attrs"].get("type") == "date"
+    assert by_id["legal-locale"]["tag"] == "select"
+    assert by_id["legal-src"]["tag"] == "textarea"
+    assert by_id["legal-clause"]["tag"] == "textarea"
+    assert by_id["legal-run"]["tag"] == "button" and by_id["legal-run"]["attrs"].get("type") == "button"
+    assert by_id["legal-badge"]["attrs"].get("aria-live") == "polite"
+    assert by_id["legal-json"]["attrs"].get("aria-live") == "polite"
+
+    label_fors = {e["attrs"].get("for") for e in idx.elements if e["tag"] == "label" and e["attrs"].get("for")}
+    for ctrl_id in ("legal-ref", "legal-date", "legal-locale", "legal-src", "legal-clause"):
+        assert ctrl_id in label_fors, f"Missing <label for='{ctrl_id}'>"
+
+    index_html = (ROOT / "index.html").read_text(encoding="utf-8")
+    for locale_opt in ('value="auto"', 'value="eu"', 'value="us"'):
+        assert locale_opt in index_html
+
+    presets = [
+        e for e in idx.elements
+        if e["tag"] == "button" and "legal-preset" in str(e["attrs"].get("class", "")).split()
+    ]
+    assert len(presets) == 4, f"Expected 4 .legal-preset buttons, found {len(presets)}"
+    for p in presets:
+        attrs = p["attrs"]
+        assert attrs.get("type") == "button"
+        for data_attr in ("data-ref", "data-date", "data-locale", "data-src", "data-clause"):
+            assert attrs.get(data_attr), f"Preset missing {data_attr}: {attrs}"
+        for attr_name in attrs:
+            assert not attr_name.lower().startswith("on"), f"Inline handler {attr_name} on .legal-preset"
+
+    preset_clauses = [p["attrs"].get("data-clause", "") for p in presets]
+    assert any("120,000.00 GBP" in c and "2027-06-30" in c for c in preset_clauses)
+    assert any("1,125 EUR" in c for c in preset_clauses)
+    assert any("2026-06-30" in c for c in preset_clauses)
+    assert any("INSUFFICIENT_EVIDENCE" in c for c in preset_clauses)
+
+    app_js = (ROOT / "app.js").read_text(encoding="utf-8")
+    en_keys, es_keys = _extract_i18n_lang_keys(app_js)
+    expected_legal_i18n = {
+        "tab_legal",
+        "lbl_legal_ref",
+        "lbl_legal_date",
+        "lbl_legal_locale",
+        "opt_locale_auto",
+        "opt_locale_eu",
+        "opt_locale_us",
+        "lbl_legal_src",
+        "lbl_legal_clause",
+        "btn_legal_run",
+    }
+    assert expected_legal_i18n.issubset(en_keys), f"Missing EN i18n keys: {expected_legal_i18n - en_keys}"
+    assert expected_legal_i18n.issubset(es_keys), f"Missing ES i18n keys: {expected_legal_i18n - es_keys}"
+    for symbol in ("evaluateLegalClauseAudit", "runLegalAuditSim", "renderLegalAuditResult", ".legal-preset", "legal-run"):
+        assert symbol in app_js, f"Missing {symbol} wiring in app.js"
+
+    engines_js = (ROOT / "engines.js").read_text(encoding="utf-8")
+    assert "export const LEGAL_CLAUSE_CORPUS" in engines_js
+    assert "export function evaluateLegalClauseAudit" in engines_js

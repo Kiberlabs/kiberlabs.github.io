@@ -1018,6 +1018,419 @@ export function evaluateRagHallucinationGate(input = {}) {
   };
 }
 
+export const LEGAL_CLAUSE_CORPUS = [
+  {
+    ref: "[LEASE-UK-2026#cl4.2]",
+    content: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30 with 6-month written notice required.",
+  },
+  {
+    ref: "[TAX-ES-AEAT#art29]",
+    content: "Spanish VeriFactu VAT applies 21% IVA on B2B invoices up to 1.250,00 EUR, with a 1.125 EUR small-parcel threshold and 6-year AEAT retention.",
+  },
+  {
+    ref: "[GDPR-DPA#sec3]",
+    content: "Personal data must remain in EU/EEA storage under GDPR DPA controls; subprocessor model training is strictly prohibited.",
+  },
+];
+
+const LEGAL_DATE_TOKEN_RE = /(?<![\d/-])(?:(\d{4})([-/])(\d{1,2})\2(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}))(?![\d/-])/g;
+const LEGAL_AUDIT_DATE_FULL_RE = /^(?:(\d{4})([-/])(\d{1,2})\2(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}))$/;
+const LEGAL_EXPIRY_CUE_RE = /\b(?:valid[_\s]+until|expires|expiry|break[_\s]+date|deadline|vence|vencimiento|hasta)\b/gi;
+const LEGAL_SEGMENT_SPLIT_RE = /(?:;|\n|\.(?!\d))/;
+const LEGAL_AFF_RE = /\b(?:allowed|permitted|enabled|authorized|permitido|habilitado|autorizado)\b|(?<!\bno\s+)\bse\s+permite\b/i;
+
+function toStrictIsoDate(y, m, d) {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const utcMs = Date.UTC(y, m - 1, d);
+  const dt = new Date(utcMs);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return {
+    iso: `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    utcMs,
+  };
+}
+
+function extractLegalDatesAndMask(text) {
+  const valid = [];
+  const invalid = [];
+  const masked = text.replace(LEGAL_DATE_TOKEN_RE, (full, y1, _sep, m1, d1, d2, m2, y2, offset) => {
+    const parsed = y1
+      ? toStrictIsoDate(Number(y1), Number(m1), Number(d1))
+      : toStrictIsoDate(Number(y2), Number(m2), Number(d2));
+    if (parsed) {
+      valid.push({ raw: full, iso: parsed.iso, utcMs: parsed.utcMs, start: offset, end: offset + full.length });
+    } else {
+      invalid.push({ raw: full, start: offset, end: offset + full.length });
+    }
+    return " ".repeat(full.length);
+  });
+  return { valid, invalid, masked };
+}
+
+function parseAuditDate(rawAuditDate) {
+  if (rawAuditDate === undefined || rawAuditDate === null) {
+    return toStrictIsoDate(2026, 12, 10);
+  }
+  const trimmed = normalizeGateText(rawAuditDate).trim();
+  if (!trimmed) return toStrictIsoDate(2026, 12, 10);
+  const m = trimmed.match(LEGAL_AUDIT_DATE_FULL_RE);
+  if (!m) return null;
+  return m[1]
+    ? toStrictIsoDate(Number(m[1]), Number(m[3]), Number(m[4]))
+    : toStrictIsoDate(Number(m[7]), Number(m[6]), Number(m[5]));
+}
+
+function isLegalSyntaxValidForMode(rawNum, mode) {
+  if (mode === "eu") {
+    if (rawNum.includes(".") && !/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(rawNum)) return false;
+    return !/^[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(rawNum);
+  }
+  if (mode === "us") {
+    if (rawNum.includes(",") && !/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(rawNum)) return false;
+    return !/^[1-9]\d{0,2}(?:\.\d{3}){2,}$/.test(rawNum);
+  }
+  return true;
+}
+
+function hasMixedGateDecimalHints(text) {
+  const seps = new Set();
+  for (const m of text.matchAll(GATE_NUMBER_RE)) {
+    const raw = m[4];
+    if (GATE_AMBIGUOUS_NUM_RE.test(raw)) continue;
+    const hasUnit = Boolean((m[2] || "").trim() || (m[5] || "").trim());
+    if (/^(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+)$/.test(raw)) {
+      seps.add(",");
+    } else if (/^\d{1,3}(?:,\d{3})+\.\d+$/.test(raw) || (/^\d+\.\d+$/.test(raw) && (hasUnit || raw.startsWith("0")))) {
+      seps.add(".");
+    }
+  }
+  return seps.size > 1;
+}
+
+function extractLegalNumbers(maskedText, decimalHint, checkMode = null) {
+  const cleaned = maskedText.replace(GATE_LIST_PREFIX_RE, "");
+  const found = [];
+  for (const m of cleaned.matchAll(GATE_NUMBER_RE)) {
+    const rawNum = m[4];
+    const syntaxOk = checkMode ? isLegalSyntaxValidForMode(rawNum, checkMode) : true;
+    let canon = canonicalGateNumber(rawNum, decimalHint);
+    const amb = rawNum.match(GATE_AMBIGUOUS_NUM_RE);
+    const unresolvedSep = amb && decimalHint === null ? amb[2] : null;
+    const ambDigits = amb ? `${amb[1]}${amb[3]}` : null;
+    if (canon !== null && (m[1] || m[3]) && canon !== "0") canon = `-${canon}`;
+    found.push({
+      canon,
+      unit: gateUnitKind(m[2], m[5]),
+      display: m[0].trim(),
+      rawNum,
+      syntaxOk,
+      unresolvedSep,
+      ambDigits,
+    });
+  }
+  return found;
+}
+
+function auditLegalNumbers({
+  sourceMasked,
+  clauseMasked,
+  localeMode,
+  hasVerifiedSource,
+  localeConflicts,
+  pushViolation,
+  allowAmbiguousWarn,
+}) {
+  const cleanSrcForHint = sourceMasked.replace(GATE_LIST_PREFIX_RE, "");
+  const cleanClsForHint = clauseMasked.replace(GATE_LIST_PREFIX_RE, "");
+  const sourceHint = hasVerifiedSource ? gateDecimalSepHint(cleanSrcForHint) : null;
+  const clauseHint = gateDecimalSepHint(cleanClsForHint);
+
+  if (localeMode === "auto") {
+    if (hasMixedGateDecimalHints(cleanClsForHint)) {
+      const msg = "Mixed EU and US decimal conventions within clause";
+      localeConflicts.push(msg);
+      pushViolation("LOCALE_NUMBER_CONFLICT", "CRITICAL", 70, msg);
+    } else if (hasVerifiedSource && clauseHint !== null && sourceHint !== null && clauseHint !== sourceHint) {
+      const msg = `Conflicting decimal conventions: source='${sourceHint}' vs clause='${clauseHint}'`;
+      localeConflicts.push(msg);
+      pushViolation("LOCALE_NUMBER_CONFLICT", "CRITICAL", 70, msg);
+    }
+    const effectiveClauseHint = clauseHint ?? sourceHint;
+    const sourceNums = hasVerifiedSource ? extractLegalNumbers(sourceMasked, sourceHint, null) : [];
+    const clauseNums = extractLegalNumbers(clauseMasked, effectiveClauseHint, null);
+
+    const matchedAmbiguous = new Set();
+    for (const num of clauseNums) {
+      if (num.canon === null || !gateNumberSupported(num, sourceNums)) {
+        const crossAmb = num.ambDigits
+          ? sourceNums.find((s) => s.ambDigits === num.ambDigits && s.unit === num.unit && s.rawNum !== num.rawNum)
+          : null;
+        if (crossAmb) {
+          const msg = `Ambiguous locale separator mismatch: '${num.display}' vs '${crossAmb.display}'`;
+          localeConflicts.push(msg);
+          pushViolation("LOCALE_NUMBER_CONFLICT", "CRITICAL", 70, msg);
+        } else {
+          pushViolation(
+            "UNSUPPORTED_NUMBER",
+            "CRITICAL",
+            70,
+            `Numeric/currency claim '${num.display}' absent from or incompatible with cited source.`
+          );
+        }
+      } else if (
+        allowAmbiguousWarn &&
+        sourceHint === null &&
+        clauseHint === null &&
+        num.unresolvedSep !== null &&
+        sourceNums.some((s) => s.unresolvedSep === num.unresolvedSep && s.canon === num.canon && s.unit === num.unit)
+      ) {
+        const key = `${num.rawNum}:${num.unit}`;
+        if (!matchedAmbiguous.has(key)) {
+          matchedAmbiguous.add(key);
+          const msg = `Ambiguous 3-digit locale token '${num.display}' without decimal context hint`;
+          localeConflicts.push(msg);
+          pushViolation("AMBIGUOUS_LOCALE_FORMAT", "WARN", 35, msg);
+        }
+      }
+    }
+    return;
+  }
+
+  const explicitDecSep = localeMode === "eu" ? "," : ".";
+  const sourceHintForMode = sourceHint ?? explicitDecSep;
+  const sourceNums = hasVerifiedSource ? extractLegalNumbers(sourceMasked, sourceHintForMode, null) : [];
+  const clauseNums = extractLegalNumbers(clauseMasked, explicitDecSep, localeMode);
+
+  for (const num of clauseNums) {
+    if (!num.syntaxOk) {
+      const msg = `Numeric token '${num.display}' violates ${localeMode.toUpperCase()} locale syntax`;
+      localeConflicts.push(msg);
+      pushViolation("LOCALE_NUMBER_CONFLICT", "CRITICAL", 70, msg);
+      continue;
+    }
+    if (num.canon === null || !gateNumberSupported(num, sourceNums)) {
+      const crossAmb = num.ambDigits
+        ? sourceNums.find((s) => s.ambDigits === num.ambDigits && s.unit === num.unit && s.rawNum !== num.rawNum)
+        : null;
+      if (crossAmb) {
+        const msg = `Locale separator conflict under ${localeMode.toUpperCase()}: '${num.display}' vs '${crossAmb.display}'`;
+        localeConflicts.push(msg);
+        pushViolation("LOCALE_NUMBER_CONFLICT", "CRITICAL", 70, msg);
+      } else {
+        pushViolation(
+          "UNSUPPORTED_NUMBER",
+          "CRITICAL",
+          70,
+          `Numeric/currency claim '${num.display}' absent from cited source.`
+        );
+      }
+    }
+  }
+}
+
+/** Deterministic Legal & Tax Clause Audit Gate (Simulator #7). */
+export function evaluateLegalClauseAudit(input = {}) {
+  const src = input && typeof input === "object" ? input : {};
+  const customRefRaw = normalizeGateText(src.citationRef ?? "").trim();
+  const customRef = customRefRaw && !customRefRaw.startsWith("[") ? `[${customRefRaw}]` : customRefRaw;
+  const customSource = normalizeGateText(src.sourceText ?? "").trim();
+  const clauseText = normalizeGateText(src.clauseText ?? "").trim();
+  const rawLocale = normalizeGateText(src.localeMode ?? "auto").trim().toLowerCase();
+  const localeMode = rawLocale === "eu" || rawLocale === "us" ? rawLocale : "auto";
+
+  const corpusMap = new Map(LEGAL_CLAUSE_CORPUS.map((c) => [c.ref, c.content]));
+  if (customRef && GATE_CIT_FULL_RE.test(customRef) && customSource) {
+    corpusMap.set(customRef, customSource);
+  }
+
+  if (!clauseText) {
+    return {
+      verdict: "BLOCKED",
+      risk_score: 100,
+      cited_refs: [],
+      verified_refs: [],
+      unknown_refs: [],
+      missing_citation: true,
+      locale_conflicts: [],
+      date_conflicts: [],
+      violations: [{ code: "EMPTY_CLAUSE", severity: "CRITICAL", detail: "Clause text is empty." }],
+      llm_tokens_used: 0,
+    };
+  }
+
+  const { valid: citedRefs, malformed } = extractGateCitations(clauseText);
+  const verifiedRefs = citedRefs.filter((r) => corpusMap.has(r));
+  const unknownRefs = citedRefs.filter((r) => !corpusMap.has(r));
+  const missingCitation = citedRefs.length === 0;
+  const violations = [];
+  const localeConflicts = [];
+  const dateConflicts = [];
+  let risk = 0;
+
+  const pushViolation = (code, severity, weight, detail) => {
+    violations.push({ code, severity, detail });
+    risk += weight;
+  };
+
+  for (const bad of malformed) {
+    pushViolation("MALFORMED_CITATION", "CRITICAL", 80, `Malformed citation syntax: ${bad}`);
+  }
+  for (const unk of unknownRefs) {
+    pushViolation("UNKNOWN_CITATION", "CRITICAL", 80, `Citation not found in indexed legal corpus: ${unk}`);
+  }
+
+  const auditParsed = parseAuditDate(src.auditDate);
+  if (!auditParsed) {
+    const rawAudit = normalizeGateText(src.auditDate ?? "").trim();
+    dateConflicts.push(`Invalid auditDate: ${rawAudit}`);
+    pushViolation("INVALID_DATE", "CRITICAL", 75, `Invalid auditDate calendar value: ${rawAudit}`);
+  }
+
+  const strippedClause = clauseText.replace(GATE_CIT_RE, " ").trim();
+  const clauseDates = extractLegalDatesAndMask(strippedClause);
+  for (const inv of clauseDates.invalid) {
+    dateConflicts.push(`Invalid date: ${inv.raw}`);
+    pushViolation("INVALID_DATE", "CRITICAL", 75, `Invalid calendar date in clause: ${inv.raw}`);
+  }
+
+  const combinedSource = verifiedRefs.map((r) => corpusMap.get(r)).join(" ");
+  const sourceDates = extractLegalDatesAndMask(combinedSource);
+  const sourceValidIsoSet = new Set(sourceDates.valid.map((d) => d.iso));
+
+  const foldedClause = foldAscii(clauseText);
+  const isAbstain = GATE_ABSTAIN_MARKERS.some((marker) => foldedClause.includes(marker));
+
+  if (isAbstain) {
+    for (const d of clauseDates.valid) {
+      if (!sourceValidIsoSet.has(d.iso)) {
+        dateConflicts.push(`Unsupported date in abstention: ${d.raw}`);
+        pushViolation("UNSUPPORTED_DATE", "CRITICAL", 70, `Abstention introduced unsupported date: ${d.raw}`);
+      }
+    }
+    auditLegalNumbers({
+      sourceMasked: sourceDates.masked,
+      clauseMasked: clauseDates.masked,
+      localeMode,
+      hasVerifiedSource: verifiedRefs.length > 0,
+      localeConflicts,
+      pushViolation,
+      allowAmbiguousWarn: false,
+    });
+    const hasCriticalAbstain = violations.some((v) => v.severity === "CRITICAL");
+    if (!hasCriticalAbstain && violations.length === 0) {
+      return {
+        verdict: "REVIEW",
+        risk_score: 30,
+        cited_refs: citedRefs,
+        verified_refs: verifiedRefs,
+        unknown_refs: unknownRefs,
+        missing_citation: missingCitation,
+        locale_conflicts: localeConflicts,
+        date_conflicts: dateConflicts,
+        violations: [{ code: "ABSTAIN_FOR_COUNSEL", severity: "WARN", detail: "Clause abstained for legal counsel review." }],
+        llm_tokens_used: 0,
+      };
+    }
+    const riskScore = Math.min(100, risk);
+    return {
+      verdict: hasCriticalAbstain || riskScore >= 70 ? "BLOCKED" : "REVIEW",
+      risk_score: riskScore,
+      cited_refs: citedRefs,
+      verified_refs: verifiedRefs,
+      unknown_refs: unknownRefs,
+      missing_citation: missingCitation,
+      locale_conflicts: localeConflicts,
+      date_conflicts: dateConflicts,
+      violations,
+      llm_tokens_used: 0,
+    };
+  }
+
+  if (missingCitation) {
+    pushViolation("MISSING_CITATION", "CRITICAL", 75, "Non-abstaining clause contains zero valid [doc_id#section] citations.");
+  }
+
+  if (verifiedRefs.length > 0) {
+    // Date grounding & local segment expiry check
+    for (const d of clauseDates.valid) {
+      if (!sourceValidIsoSet.has(d.iso)) {
+        dateConflicts.push(`Unsupported date: ${d.raw} (${d.iso})`);
+        pushViolation("UNSUPPORTED_DATE", "CRITICAL", 70, `Date '${d.raw}' absent from cited legal source.`);
+      }
+    }
+
+    if (auditParsed) {
+      const seenExpiry = new Set();
+      for (const seg of strippedClause.split(LEGAL_SEGMENT_SPLIT_RE)) {
+        const segDates = extractLegalDatesAndMask(seg);
+        if (segDates.valid.length === 0) continue;
+        LEGAL_EXPIRY_CUE_RE.lastIndex = 0;
+        for (const cue of seg.matchAll(LEGAL_EXPIRY_CUE_RE)) {
+          const cueEnd = cue.index + cue[0].length;
+          const nearest = segDates.valid.find((d) => d.start >= cueEnd);
+          if (!nearest) continue;
+          const diffDays = (nearest.utcMs - auditParsed.utcMs) / 86_400_000;
+          if (diffDays < 0 && !seenExpiry.has(`EXP:${nearest.iso}`)) {
+            seenExpiry.add(`EXP:${nearest.iso}`);
+            const msg = `${nearest.iso} expired (${diffDays}d vs ${auditParsed.iso})`;
+            dateConflicts.push(msg);
+            pushViolation("DATE_WINDOW_EXPIRED", "CRITICAL", 75, `Date window expired: ${msg}.`);
+          } else if (diffDays >= 0 && diffDays <= 30 && !seenExpiry.has(`SOON:${nearest.iso}`)) {
+            seenExpiry.add(`SOON:${nearest.iso}`);
+            const msg = `${nearest.iso} expires in ${diffDays}d (audit ${auditParsed.iso})`;
+            dateConflicts.push(msg);
+            pushViolation("EXPIRING_SOON", "WARN", 25, `Date window expiring soon: ${msg}.`);
+          }
+        }
+      }
+    }
+
+    // Numeric locale & value verification
+    auditLegalNumbers({
+      sourceMasked: sourceDates.masked,
+      clauseMasked: clauseDates.masked,
+      localeMode,
+      hasVerifiedSource: true,
+      localeConflicts,
+      pushViolation,
+      allowAmbiguousWarn: true,
+    });
+
+    // Normative tags & polarity check
+    const sourceTags = new Set(extractGateNormTags(`${verifiedRefs.join(" ")} ${combinedSource}`));
+    for (const tag of extractGateNormTags(strippedClause)) {
+      if (!sourceTags.has(tag)) {
+        pushViolation("UNSUPPORTED_NORMATIVE_TAG", "CRITICAL", 70, `Normative standard '${tag}' absent from cited source.`);
+      }
+    }
+
+    const ansNeg = GATE_NEG_RE.test(strippedClause);
+    const ansAff = LEGAL_AFF_RE.test(strippedClause);
+    const srcNeg = GATE_NEG_RE.test(combinedSource);
+    const srcAff = LEGAL_AFF_RE.test(combinedSource);
+    if ((srcNeg && !srcAff && ansAff && !ansNeg) || (srcAff && !srcNeg && ansNeg && !ansAff)) {
+      pushViolation("POLARITY_CONTRADICTION", "CRITICAL", 70, "Clause polarity contradicts cited legal source.");
+    }
+  }
+
+  const riskScore = Math.min(100, risk);
+  const hasCritical = violations.some((v) => v.severity === "CRITICAL");
+  const verdict = hasCritical || riskScore >= 70 ? "BLOCKED" : violations.length > 0 ? "REVIEW" : "PASS";
+  return {
+    verdict,
+    risk_score: riskScore,
+    cited_refs: citedRefs,
+    verified_refs: verifiedRefs,
+    unknown_refs: unknownRefs,
+    missing_citation: missingCitation,
+    locale_conflicts: localeConflicts,
+    date_conflicts: dateConflicts,
+    violations,
+    llm_tokens_used: 0,
+  };
+}
+
 export const USD_TO_EUR = 0.90;
 
 export function normalizeCurrency(currency) {

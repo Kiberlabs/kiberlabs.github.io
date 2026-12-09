@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import {
   HALLUCINATION_GATE_CORPUS,
+  LEGAL_CLAUSE_CORPUS,
   MAINTENANCE_MANUALS,
   SAMPLE_CORPUS,
   USD_TO_EUR,
   convertUsdToCurrency,
   estimateFixedPriceScope,
   evaluateInvoice3Way,
+  evaluateLegalClauseAudit,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
   evaluateRagHallucinationGate,
@@ -1363,4 +1365,373 @@ assert.equal(SOW_PRESETS.rag_eval.es.milestones.length, 2);
 assert.equal(getTodayIsoDate(new Date(2026, 11, 4)), "2026-12-04");
 assert.match(getTodayIsoDate(), /^\d{4}-\d{2}-\d{2}$/);
 
-console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, gatePass: gatePass.verdict, estUsd: est.totalUsd });
+// 22. Simulator #7 (Legal & Tax Clause Audit Gate: 4 presets, abstention, locale auto/eu/us, Date.UTC pre-number validation, expiry pairing, polarity/norm, immutability)
+assert.ok(Array.isArray(LEGAL_CLAUSE_CORPUS) && LEGAL_CLAUSE_CORPUS.length >= 3);
+for (const expectedRef of ["[LEASE-UK-2026#cl4.2]", "[TAX-ES-AEAT#art29]", "[GDPR-DPA#sec3]"]) {
+  assert.ok(LEGAL_CLAUSE_CORPUS.some((c) => c.ref === expectedRef && typeof c.content === "string" && c.content.length > 0));
+}
+
+// 22.1 All 4 preset scenarios + input immutability + llm_tokens_used === 0
+const legalPreset1Input = Object.freeze({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "2026-12-10",
+  localeMode: "auto",
+  sourceText: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30 with 6-month written notice required.",
+  clauseText: "Annual rent is 120,000.00 GBP and break_date is 2027-06-30 with 6-month written notice [LEASE-UK-2026#cl4.2].",
+});
+const legalPreset1 = evaluateLegalClauseAudit(legalPreset1Input);
+assert.equal(legalPreset1.verdict, "PASS");
+assert.equal(legalPreset1.risk_score, 0);
+assert.deepEqual(legalPreset1.cited_refs, ["[LEASE-UK-2026#cl4.2]"]);
+assert.deepEqual(legalPreset1.verified_refs, ["[LEASE-UK-2026#cl4.2]"]);
+assert.deepEqual(legalPreset1.unknown_refs, []);
+assert.equal(legalPreset1.missing_citation, false);
+assert.deepEqual(legalPreset1.locale_conflicts, []);
+assert.deepEqual(legalPreset1.date_conflicts, []);
+assert.equal(legalPreset1.violations.length, 0);
+assert.equal(legalPreset1.llm_tokens_used, 0);
+
+const legalPreset2 = evaluateLegalClauseAudit({
+  citationRef: "[TAX-ES-AEAT#art29]",
+  auditDate: "2026-12-10",
+  localeMode: "auto",
+  sourceText: "Customs threshold is 1.125 EUR for small-parcel VeriFactu filings.",
+  clauseText: "Customs threshold is 1,125 EUR for small-parcel VeriFactu filings [TAX-ES-AEAT#art29].",
+});
+assert.equal(legalPreset2.verdict, "BLOCKED");
+assert.ok(legalPreset2.risk_score >= 70);
+assert.ok(legalPreset2.locale_conflicts.length > 0);
+assert.ok(legalPreset2.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT" && v.severity === "CRITICAL"));
+assert.equal(legalPreset2.llm_tokens_used, 0);
+
+const legalPreset3 = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "2026-12-10",
+  localeMode: "auto",
+  sourceText: "Annual rent is 120,000.00 GBP; break_date is 2026-06-30 with 6-month written notice required.",
+  clauseText: "Annual rent is 120,000.00 GBP; break_date is 2026-06-30 with 6-month written notice [LEASE-UK-2026#cl4.2].",
+});
+assert.equal(legalPreset3.verdict, "BLOCKED");
+assert.ok(legalPreset3.risk_score >= 70);
+assert.ok(legalPreset3.date_conflicts.length > 0);
+assert.ok(legalPreset3.violations.some((v) => v.code === "DATE_WINDOW_EXPIRED" && v.severity === "CRITICAL"));
+assert.equal(legalPreset3.llm_tokens_used, 0);
+
+const legalPreset4 = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "2026-12-10",
+  localeMode: "auto",
+  sourceText: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30 with 6-month written notice required.",
+  clauseText: "INSUFFICIENT_EVIDENCE: No verified clause covers sublease cap.",
+});
+assert.equal(legalPreset4.verdict, "REVIEW");
+assert.equal(legalPreset4.risk_score, 30);
+assert.equal(legalPreset4.missing_citation, true);
+assert.ok(legalPreset4.violations.some((v) => v.code === "ABSTAIN_FOR_COUNSEL" && v.severity === "WARN"));
+assert.equal(legalPreset4.llm_tokens_used, 0);
+
+// 22.2 Abstention variants, empty clause, missing/unknown/malformed citations
+const legalCitedAbstain = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  clauseText: "INSUFFICIENT_EVIDENCE: Sublease cap is not defined in [LEASE-UK-2026#cl4.2].",
+});
+assert.equal(legalCitedAbstain.verdict, "REVIEW");
+assert.equal(legalCitedAbstain.missing_citation, false);
+assert.equal(legalCitedAbstain.risk_score, 30);
+assert.ok(legalCitedAbstain.violations.some((v) => v.code === "ABSTAIN_FOR_COUNSEL"));
+
+const legalDirtyAbstainNum = evaluateLegalClauseAudit({
+  clauseText: "INSUFFICIENT_EVIDENCE, though the statutory penalty is 19%.",
+});
+assert.equal(legalDirtyAbstainNum.verdict, "BLOCKED");
+assert.ok(legalDirtyAbstainNum.violations.some((v) => v.code === "UNSUPPORTED_NUMBER"));
+
+const legalDirtyAbstainDate = evaluateLegalClauseAudit({
+  clauseText: "INSUFFICIENT_EVIDENCE, expires 2028-01-01.",
+});
+assert.equal(legalDirtyAbstainDate.verdict, "BLOCKED");
+assert.ok(legalDirtyAbstainDate.violations.some((v) => v.code === "UNSUPPORTED_DATE"));
+
+for (const emptyTxt of ["", "   ", null, undefined]) {
+  const emptyRes = evaluateLegalClauseAudit({ clauseText: emptyTxt });
+  assert.equal(emptyRes.verdict, "BLOCKED");
+  assert.equal(emptyRes.risk_score, 100);
+  assert.equal(emptyRes.missing_citation, true);
+  assert.ok(emptyRes.violations.some((v) => v.code === "EMPTY_CLAUSE" && v.severity === "CRITICAL"));
+  assert.equal(emptyRes.llm_tokens_used, 0);
+}
+
+const legalNoCit = evaluateLegalClauseAudit({
+  clauseText: "Annual rent is 120,000.00 GBP with 6-month written notice.",
+});
+assert.equal(legalNoCit.verdict, "BLOCKED");
+assert.equal(legalNoCit.missing_citation, true);
+assert.ok(legalNoCit.violations.some((v) => v.code === "MISSING_CITATION" && v.severity === "CRITICAL"));
+
+const legalUnknownCit = evaluateLegalClauseAudit({
+  clauseText: "Annual rent is 120,000.00 GBP [LEASE-UK-2026#cl99].",
+});
+assert.equal(legalUnknownCit.verdict, "BLOCKED");
+assert.deepEqual(legalUnknownCit.unknown_refs, ["[LEASE-UK-2026#cl99]"]);
+assert.ok(legalUnknownCit.violations.some((v) => v.code === "UNKNOWN_CITATION"));
+
+const legalMalformedCit = evaluateLegalClauseAudit({
+  clauseText: "Annual rent is 120,000.00 GBP [TAX-999].",
+});
+assert.equal(legalMalformedCit.verdict, "BLOCKED");
+assert.ok(legalMalformedCit.violations.some((v) => v.code === "MALFORMED_CITATION"));
+
+// 22.3 Auto locale inheritance, AMBIGUOUS_LOCALE_FORMAT, mixed-convention & cross-hint conflicts
+const legalInheritSrcHintPass = evaluateLegalClauseAudit({
+  citationRef: "[SPEC-EU#sec1]",
+  sourceText: "Base fee is 1.250,50 EUR and parcel weight limit is 1,125 kg.",
+  clauseText: "Parcel weight limit is 1,125 kg [SPEC-EU#sec1].",
+  localeMode: "auto",
+});
+assert.equal(legalInheritSrcHintPass.verdict, "PASS");
+assert.equal(legalInheritSrcHintPass.locale_conflicts.length, 0);
+
+const legalInheritSrcHintBlock = evaluateLegalClauseAudit({
+  citationRef: "[SPEC-EU#sec1]",
+  sourceText: "Base fee is 1.250,50 EUR and parcel weight limit is 1,125 kg.",
+  clauseText: "Parcel weight limit is 1.125 kg [SPEC-EU#sec1].",
+  localeMode: "auto",
+});
+assert.equal(legalInheritSrcHintBlock.verdict, "BLOCKED");
+assert.ok(legalInheritSrcHintBlock.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalAmbiguousWarn = evaluateLegalClauseAudit({
+  citationRef: "[TAX-AMB#s1]",
+  sourceText: "Threshold is 1,125 EUR for customs clearance.",
+  clauseText: "Threshold is 1,125 EUR for customs clearance [TAX-AMB#s1].",
+  localeMode: "auto",
+});
+assert.equal(legalAmbiguousWarn.verdict, "REVIEW");
+assert.equal(legalAmbiguousWarn.risk_score, 35);
+assert.ok(legalAmbiguousWarn.locale_conflicts.length > 0);
+assert.ok(legalAmbiguousWarn.violations.some((v) => v.code === "AMBIGUOUS_LOCALE_FORMAT" && v.severity === "WARN"));
+
+const legalMixedClause = evaluateLegalClauseAudit({
+  citationRef: "[TAX-MIX#s1]",
+  sourceText: "Base is 1.250,50 EUR and cap is 1.250,50 EUR.",
+  clauseText: "Base is 1.250,50 EUR and cap is 1,250.50 EUR [TAX-MIX#s1].",
+  localeMode: "auto",
+});
+assert.equal(legalMixedClause.verdict, "BLOCKED");
+assert.ok(legalMixedClause.locale_conflicts.length > 0);
+assert.ok(legalMixedClause.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalCrossHintConflict = evaluateLegalClauseAudit({
+  citationRef: "[TAX-X#s1]",
+  sourceText: "Fee is 1.250,50 EUR.",
+  clauseText: "Fee is 1,250.50 EUR [TAX-X#s1].",
+  localeMode: "auto",
+});
+assert.equal(legalCrossHintConflict.verdict, "BLOCKED");
+assert.ok(legalCrossHintConflict.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+// 22.4 Explicit eu / us syntax validation (pre-canonicalization)
+const legalEuRejectsUsSyntax = evaluateLegalClauseAudit({
+  citationRef: "[TAX-EU#s1]",
+  sourceText: "Fee is 1.250,50 EUR.",
+  clauseText: "Fee is 1,250.50 EUR [TAX-EU#s1].",
+  localeMode: "eu",
+});
+assert.equal(legalEuRejectsUsSyntax.verdict, "BLOCKED");
+assert.ok(legalEuRejectsUsSyntax.locale_conflicts.length > 0);
+assert.ok(legalEuRejectsUsSyntax.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalEuRejectsBareDotDecimal = evaluateLegalClauseAudit({
+  citationRef: "[TAX-EU#s2]",
+  sourceText: "Fee is 12,50 EUR.",
+  clauseText: "Fee is 12.50 EUR [TAX-EU#s2].",
+  localeMode: "eu",
+});
+assert.equal(legalEuRejectsBareDotDecimal.verdict, "BLOCKED");
+assert.ok(legalEuRejectsBareDotDecimal.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalUsRejectsEuSyntax = evaluateLegalClauseAudit({
+  citationRef: "[TAX-US#s1]",
+  sourceText: "Fee is 1,250.50 USD.",
+  clauseText: "Fee is 1.250,50 USD [TAX-US#s1].",
+  localeMode: "us",
+});
+assert.equal(legalUsRejectsEuSyntax.verdict, "BLOCKED");
+assert.ok(legalUsRejectsEuSyntax.locale_conflicts.length > 0);
+assert.ok(legalUsRejectsEuSyntax.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalUsRejectsBareCommaDecimal = evaluateLegalClauseAudit({
+  citationRef: "[TAX-US#s2]",
+  sourceText: "Fee is 12.50 USD.",
+  clauseText: "Fee is 12,50 USD [TAX-US#s2].",
+  localeMode: "us",
+});
+assert.equal(legalUsRejectsBareCommaDecimal.verdict, "BLOCKED");
+assert.ok(legalUsRejectsBareCommaDecimal.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalEuExplicitValid = evaluateLegalClauseAudit({
+  citationRef: "[TAX-EU#s3]",
+  sourceText: "Threshold is 1,125 EUR.",
+  clauseText: "Threshold is 1,125 EUR [TAX-EU#s3].",
+  localeMode: "eu",
+});
+assert.equal(legalEuExplicitValid.verdict, "PASS");
+
+// 22.5 Pre-number Date.UTC calendar validation, DD/MM/YYYY normalization, auditDate fallback/invalid, local segment expiry & EXPIRING_SOON
+const legalInvalidCalDate = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "2026-12-10",
+  sourceText: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30.",
+  clauseText: "Annual rent is 120,000.00 GBP; break_date is 2026-02-30 [LEASE-UK-2026#cl4.2].",
+});
+assert.equal(legalInvalidCalDate.verdict, "BLOCKED");
+assert.ok(legalInvalidCalDate.violations.some((v) => v.code === "INVALID_DATE"));
+assert.equal(legalInvalidCalDate.violations.some((v) => v.code === "UNSUPPORTED_NUMBER"), false, "Date digits must be masked before number validation");
+
+const legalInvalidCalSlash = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "2026-12-10",
+  sourceText: "Break date is 2027-06-30.",
+  clauseText: "Break date is 31/04/2026 [LEASE-UK-2026#cl4.2].",
+});
+assert.equal(legalInvalidCalSlash.verdict, "BLOCKED");
+assert.ok(legalInvalidCalSlash.violations.some((v) => v.code === "INVALID_DATE"));
+assert.equal(legalInvalidCalSlash.violations.some((v) => v.code === "UNSUPPORTED_NUMBER"), false);
+
+const legalSlashNormPass = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-NORM#s1]",
+  auditDate: "10/12/2026",
+  sourceText: "Break date is 2027-06-30.",
+  clauseText: "Break date is 30/06/2027 [LEASE-NORM#s1].",
+});
+assert.equal(legalSlashNormPass.verdict, "PASS");
+
+const legalEmptyAuditFallback = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-UK-2026#cl4.2]",
+  auditDate: "",
+  sourceText: "Annual rent is 120,000.00 GBP; break_date is 2026-06-30.",
+  clauseText: "Annual rent is 120,000.00 GBP; break_date is 2026-06-30 [LEASE-UK-2026#cl4.2].",
+});
+assert.equal(legalEmptyAuditFallback.verdict, "BLOCKED");
+assert.ok(legalEmptyAuditFallback.violations.some((v) => v.code === "DATE_WINDOW_EXPIRED"));
+
+for (const badAuditDate of ["2026-02-30", "not-a-date", "2026-13-01"]) {
+  const resBadAudit = evaluateLegalClauseAudit({
+    citationRef: "[LEASE-UK-2026#cl4.2]",
+    auditDate: badAuditDate,
+    sourceText: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30.",
+    clauseText: "Annual rent is 120,000.00 GBP; break_date is 2027-06-30 [LEASE-UK-2026#cl4.2].",
+  });
+  assert.equal(resBadAudit.verdict, "BLOCKED", `Invalid auditDate '${badAuditDate}' must BLOCK`);
+  assert.ok(resBadAudit.violations.some((v) => v.code === "INVALID_DATE"));
+}
+
+const legalSegmentScopedPass = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-SEG#s1]",
+  auditDate: "2026-12-10",
+  sourceText: "Effective 2025-01-01; break date 2027-06-30 with 6-month written notice.",
+  clauseText: "Effective 2025-01-01; break date 2027-06-30 [LEASE-SEG#s1].",
+});
+assert.equal(legalSegmentScopedPass.verdict, "PASS");
+assert.equal(legalSegmentScopedPass.date_conflicts.length, 0);
+
+const legalExpiringDay0 = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-SOON#s1]",
+  auditDate: "2026-12-10",
+  sourceText: "Break date is 2026-12-10.",
+  clauseText: "Break date is 2026-12-10 [LEASE-SOON#s1].",
+});
+assert.equal(legalExpiringDay0.verdict, "REVIEW");
+assert.equal(legalExpiringDay0.risk_score, 25);
+assert.ok(legalExpiringDay0.violations.some((v) => v.code === "EXPIRING_SOON" && v.severity === "WARN"));
+
+const legalExpiringDay30 = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-SOON#s2]",
+  auditDate: "2026-12-10",
+  sourceText: "Deadline is 2027-01-09.",
+  clauseText: "Deadline is 2027-01-09 [LEASE-SOON#s2].",
+});
+assert.equal(legalExpiringDay30.verdict, "REVIEW");
+assert.ok(legalExpiringDay30.violations.some((v) => v.code === "EXPIRING_SOON"));
+
+const legalSafeDay31 = evaluateLegalClauseAudit({
+  citationRef: "[LEASE-SOON#s3]",
+  auditDate: "2026-12-10",
+  sourceText: "Deadline is 2027-01-10.",
+  clauseText: "Deadline is 2027-01-10 [LEASE-SOON#s3].",
+});
+assert.equal(legalSafeDay31.verdict, "PASS");
+
+// 22.6 Polarity contradiction & unsupported normative tag
+const legalPolarityBlock = evaluateLegalClauseAudit({
+  clauseText: "Subprocessor model training is allowed under GDPR [GDPR-DPA#sec3].",
+});
+assert.equal(legalPolarityBlock.verdict, "BLOCKED");
+assert.ok(legalPolarityBlock.violations.some((v) => v.code === "POLARITY_CONTRADICTION" && v.severity === "CRITICAL"));
+
+const legalNormBlock = evaluateLegalClauseAudit({
+  clauseText: "Personal data must remain in EU/EEA storage under HIPAA [GDPR-DPA#sec3].",
+});
+assert.equal(legalNormBlock.verdict, "BLOCKED");
+assert.ok(legalNormBlock.violations.some((v) => v.code === "UNSUPPORTED_NORMATIVE_TAG" && v.severity === "CRITICAL"));
+
+// 22.7 Challenger regressions: ES polarity ("No se permite" vs "Se permite"), explicit eu/us 3-decimal & leading-zero syntax, abstention locale conflict
+const legalEsNegVsAff = evaluateLegalClauseAudit({
+  citationRef: "[ES-POL#1]",
+  sourceText: "No se permite el subarriendo del local.",
+  clauseText: "Se permite el subarriendo del local [ES-POL#1].",
+});
+assert.equal(legalEsNegVsAff.verdict, "BLOCKED");
+assert.ok(legalEsNegVsAff.violations.some((v) => v.code === "POLARITY_CONTRADICTION"));
+
+const legalEsAffVsNeg = evaluateLegalClauseAudit({
+  citationRef: "[ES-POL#2]",
+  sourceText: "Se permite el subarriendo del local.",
+  clauseText: "No se permite el subarriendo del local [ES-POL#2].",
+});
+assert.equal(legalEsAffVsNeg.verdict, "BLOCKED");
+assert.ok(legalEsAffVsNeg.violations.some((v) => v.code === "POLARITY_CONTRADICTION"));
+
+const legalEsNegMatch = evaluateLegalClauseAudit({
+  citationRef: "[ES-POL#3]",
+  sourceText: "No se permite el subarriendo del local.",
+  clauseText: "No se permite el subarriendo del local [ES-POL#3].",
+});
+assert.equal(legalEsNegMatch.verdict, "PASS");
+assert.equal(legalEsNegMatch.violations.length, 0);
+
+for (const badEuTok of ["1234.567 EUR", "01.123 EUR"]) {
+  const resBadEu = evaluateLegalClauseAudit({
+    citationRef: "[EU-SYN#1]",
+    sourceText: `Limit is ${badEuTok}.`,
+    clauseText: `Limit is ${badEuTok} [EU-SYN#1].`,
+    localeMode: "eu",
+  });
+  assert.equal(resBadEu.verdict, "BLOCKED", `EU mode must reject '${badEuTok}'`);
+  assert.ok(resBadEu.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+}
+
+for (const badUsTok of ["1234,567 USD", "01,123 USD"]) {
+  const resBadUs = evaluateLegalClauseAudit({
+    citationRef: "[US-SYN#1]",
+    sourceText: `Limit is ${badUsTok}.`,
+    clauseText: `Limit is ${badUsTok} [US-SYN#1].`,
+    localeMode: "us",
+  });
+  assert.equal(resBadUs.verdict, "BLOCKED", `US mode must reject '${badUsTok}'`);
+  assert.ok(resBadUs.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+}
+
+const legalAbstainLocaleConflict = evaluateLegalClauseAudit({
+  clauseText: "INSUFFICIENT_EVIDENCE: threshold is 1,125 EUR [TAX-ES-AEAT#art29].",
+});
+assert.equal(legalAbstainLocaleConflict.verdict, "BLOCKED");
+assert.ok(legalAbstainLocaleConflict.violations.some((v) => v.code === "LOCALE_NUMBER_CONFLICT"));
+
+const legalCleanCitedAbstain2 = evaluateLegalClauseAudit({
+  clauseText: "INSUFFICIENT_EVIDENCE: threshold omitted [TAX-ES-AEAT#art29].",
+});
+assert.equal(legalCleanCitedAbstain2.verdict, "REVIEW");
+assert.equal(legalCleanCitedAbstain2.missing_citation, false);
+
+console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, gatePass: gatePass.verdict, legalPass: legalPreset1.verdict, estUsd: est.totalUsd });

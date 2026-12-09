@@ -1,12 +1,13 @@
 /**
  * KiberLabs Web App Controller: bilingual EN/ES i18n, tab navigation,
- * 6 live deterministic simulators, and fixed-price brief exporter.
+ * 7 live deterministic simulators, and fixed-price brief exporter.
  */
 
 import {
   convertUsdToCurrency,
   estimateFixedPriceScope,
   evaluateInvoice3Way,
+  evaluateLegalClauseAudit,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
   evaluateRagHallucinationGate,
@@ -43,6 +44,16 @@ const I18N = {
     tab_invoice: "4. Invoice 3-Way & IBAN Auditor",
     tab_maintenance: "5. Maintenance RAG Bot",
     tab_gate: "6. RAG Hallucination Gate",
+    tab_legal: "7. Legal & Tax Clause Audit Gate",
+    lbl_legal_ref: "Indexed Clause Citation ID",
+    lbl_legal_date: "Audit Reference Date",
+    lbl_legal_locale: "Numeric Locale Mode",
+    opt_locale_auto: "Auto-Detect (Context Hint)",
+    opt_locale_eu: "EU (1.250,00)",
+    opt_locale_us: "US / UK (1,250.00)",
+    lbl_legal_src: "Verified Lease / Tax Source Clause",
+    lbl_legal_clause: "Generated Legal / Tax Clause to Audit",
+    btn_legal_run: "Run Legal & Tax Audit Gate",
     lbl_gate_ref: "Indexed Source Citation ID",
     lbl_gate_src: "Indexed Ground-Truth Source Chunk",
     lbl_gate_ans: "LLM Draft Answer to Gate",
@@ -134,6 +145,16 @@ const I18N = {
     tab_invoice: "4. Auditoría Facturas 3-Vías e IBAN",
     tab_maintenance: "5. Bot Mantenimiento RAG",
     tab_gate: "6. Gate Anti-Alucinación RAG",
+    tab_legal: "7. Auditoría Cláusulas Legales y Fiscales",
+    lbl_legal_ref: "ID de Cita de Cláusula Indexada",
+    lbl_legal_date: "Fecha de Referencia de Auditoría",
+    lbl_legal_locale: "Modo de Locale Numérico",
+    opt_locale_auto: "Autodetectar (Pista de Contexto)",
+    opt_locale_eu: "UE (1.250,00)",
+    opt_locale_us: "EE. UU. / UK (1,250.00)",
+    lbl_legal_src: "Cláusula Fuente Verificada (Contrato / Fiscal)",
+    lbl_legal_clause: "Cláusula Legal / Fiscal Generada a Auditar",
+    btn_legal_run: "Ejecutar Gate Legal y Fiscal",
     lbl_gate_ref: "ID de Cita Indexada en Fuente",
     lbl_gate_src: "Fragmento Fuente Verificado (Ground Truth)",
     lbl_gate_ans: "Respuesta Borrador del LLM a Validar",
@@ -223,6 +244,7 @@ let lastBotIntent = "init";
 let seenMaintUpdateIds = new Set();
 let lastMaintResult = null;
 let lastGateResult = null;
+let lastLegalResult = null;
 
 function applyLang(lang) {
   currentLang = lang;
@@ -259,6 +281,7 @@ function applyLang(lang) {
     updateInvoice();
     if (lastMaintResult) renderMaintenanceResult(lastMaintResult);
     if (lastGateResult) renderGateResult(lastGateResult);
+    if (lastLegalResult) renderLegalAuditResult(lastLegalResult);
     updateEstimator();
   }
 }
@@ -547,7 +570,47 @@ document.querySelectorAll(".gate-preset").forEach((btn) => {
   });
 });
 
-/* 7. Estimator */
+/* 7. Legal & Tax Clause Audit Gate */
+function renderLegalAuditResult(res) {
+  lastLegalResult = res;
+  const badge = document.getElementById("legal-badge");
+  const verdictLabels = currentLang === "es"
+    ? { PASS: "APROBADA", REVIEW: "REVISIÓN", BLOCKED: "BLOQUEADA" }
+    : { PASS: "PASS", REVIEW: "REVIEW", BLOCKED: "BLOCKED" };
+  const riskWord = currentLang === "es" ? "RIESGO" : "RISK";
+  badge.textContent = `${verdictLabels[res.verdict] || res.verdict} · ${riskWord} ${res.risk_score}/100`;
+  badge.className = `status-badge ${
+    res.verdict === "PASS" ? "status-ok" : res.verdict === "REVIEW" ? "status-warn" : "status-bad"
+  }`;
+  document.getElementById("legal-json").textContent = JSON.stringify(res, null, 2);
+}
+
+function runLegalAuditSim() {
+  const res = evaluateLegalClauseAudit({
+    citationRef: document.getElementById("legal-ref").value,
+    auditDate: document.getElementById("legal-date").value,
+    localeMode: document.getElementById("legal-locale").value,
+    sourceText: document.getElementById("legal-src").value,
+    clauseText: document.getElementById("legal-clause").value,
+  });
+  renderLegalAuditResult(res);
+}
+
+document.getElementById("legal-run").addEventListener("click", runLegalAuditSim);
+document.getElementById("legal-form").addEventListener("input", runLegalAuditSim);
+document.getElementById("legal-form").addEventListener("change", runLegalAuditSim);
+document.querySelectorAll(".legal-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById("legal-ref").value = btn.dataset.ref;
+    document.getElementById("legal-date").value = btn.dataset.date;
+    document.getElementById("legal-locale").value = btn.dataset.locale;
+    document.getElementById("legal-src").value = btn.dataset.src;
+    document.getElementById("legal-clause").value = btn.dataset.clause;
+    runLegalAuditSim();
+  });
+});
+
+/* 8. Estimator */
 let lastEstimate = null;
 function formatEstMoney(amount, currency = "USD") {
   const curr = normalizeCurrency(currency);
@@ -645,5 +708,6 @@ renderBotState("init");
 updateInvoice();
 runMaintenanceSim();
 runGateSim();
+runLegalAuditSim();
 updateEstimator();
 isBooted = true;
