@@ -222,9 +222,9 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
 
     tabs = [e for e in idx.elements if e["attrs"].get("role") == "tab"]
     panels = [e for e in idx.elements if e["attrs"].get("role") == "tabpanel"]
-    assert len(tabs) == 7 and len(panels) == 7
+    assert len(tabs) == 9 and len(panels) == 9
     assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "true") == 1
-    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 6
+    assert sum(1 for t in tabs if t["attrs"].get("aria-selected") == "false") == 8
     panel_ids = {p["attrs"].get("id") for p in panels}
     tab_ids = {t["attrs"].get("id") for t in tabs}
     assert all(t["attrs"].get("aria-controls") in panel_ids for t in tabs)
@@ -234,7 +234,7 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
     assert by_id["bot-input"]["attrs"].get("aria-label")
     assert by_id["bot-log"]["attrs"].get("role") == "log"
     assert by_id["bot-log"]["attrs"].get("aria-live") == "polite"
-    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "gate-badge", "gate-json", "legal-badge", "legal-json", "est-price"):
+    for live_id in ("sieve-badge", "sieve-json", "rag-badge", "rag-json", "bot-badge", "bot-json", "inv-badge", "inv-json", "maint-badge", "maint-json", "gate-badge", "gate-json", "legal-badge", "legal-json", "dental-badge", "dental-json", "re-badge", "re-json", "est-price"):
         assert by_id[live_id]["attrs"].get("aria-live") == "polite", f"#{live_id} missing aria-live='polite'"
 
     ci_badges = [e for e in idx.elements if e["tag"] == "img" and "badge.svg" in e["attrs"].get("src", "")]
@@ -751,3 +751,117 @@ def test_legal_clause_audit_gate_simulator_contracts() -> None:
     engines_js = (ROOT / "engines.js").read_text(encoding="utf-8")
     assert "export const LEGAL_CLAUSE_CORPUS" in engines_js
     assert "export function evaluateLegalClauseAudit" in engines_js
+
+
+def test_dental_triage_and_realestate_qualifier_simulator_contracts() -> None:
+    """Flow: verify Simulators #8 (#tab-dental) and #9 (#tab-realestate), presets, labels, i18n, and privacy guards."""
+    idx = _parse_html("index.html")
+    by_id = {e["attrs"].get("id"): e for e in idx.elements if e["attrs"].get("id")}
+    label_fors = {e["attrs"].get("for") for e in idx.elements if e["tag"] == "label" and e["attrs"].get("for")}
+
+    # Simulator #8: Dental Clinic 24/7 Triage
+    btn_dental = by_id.get("btn-tab-dental")
+    assert btn_dental is not None
+    assert btn_dental["attrs"].get("role") == "tab"
+    assert btn_dental["attrs"].get("aria-selected") == "false"
+    assert btn_dental["attrs"].get("aria-controls") == "tab-dental"
+    assert btn_dental["attrs"].get("tabindex") == "-1"
+    assert btn_dental["attrs"].get("data-tab") == "tab-dental"
+    assert btn_dental["attrs"].get("data-i18n") == "tab_dental"
+
+    panel_dental = by_id.get("tab-dental")
+    assert panel_dental is not None
+    assert panel_dental["attrs"].get("role") == "tabpanel"
+    assert panel_dental["attrs"].get("aria-labelledby") == "btn-tab-dental"
+    assert panel_dental["attrs"].get("tabindex") == "0"
+    assert "hidden" in panel_dental["attrs"]
+
+    assert by_id["dental-form"]["tag"] == "form"
+    assert by_id["dental-channel"]["tag"] == "select"
+    assert by_id["dental-hours"]["tag"] == "select"
+    assert by_id["dental-msg"]["tag"] == "textarea"
+    assert by_id["dental-run"]["tag"] == "button" and by_id["dental-run"]["attrs"].get("type") == "button"
+    assert by_id["dental-badge"]["attrs"].get("aria-live") == "polite"
+    assert by_id["dental-json"]["attrs"].get("aria-live") == "polite"
+    for ctrl_id in ("dental-channel", "dental-hours", "dental-msg"):
+        assert ctrl_id in label_fors, f"Missing <label for='{ctrl_id}'>"
+
+    dental_presets = [
+        e for e in idx.elements
+        if e["tag"] == "button" and "dental-preset" in str(e["attrs"].get("class", "")).split()
+    ]
+    assert len(dental_presets) == 4
+    for p in dental_presets:
+        attrs = p["attrs"]
+        assert attrs.get("type") == "button"
+        for data_attr in ("data-channel", "data-hours", "data-msg"):
+            assert attrs.get(data_attr), f"Dental preset missing {data_attr}"
+        for attr_name in attrs:
+            assert not attr_name.lower().startswith("on")
+
+    # Simulator #9: Real Estate Qualifier
+    btn_re = by_id.get("btn-tab-realestate")
+    assert btn_re is not None
+    assert btn_re["attrs"].get("role") == "tab"
+    assert btn_re["attrs"].get("aria-selected") == "false"
+    assert btn_re["attrs"].get("aria-controls") == "tab-realestate"
+    assert btn_re["attrs"].get("tabindex") == "-1"
+    assert btn_re["attrs"].get("data-tab") == "tab-realestate"
+    assert btn_re["attrs"].get("data-i18n") == "tab_realestate"
+
+    panel_re = by_id.get("tab-realestate")
+    assert panel_re is not None
+    assert panel_re["attrs"].get("role") == "tabpanel"
+    assert panel_re["attrs"].get("aria-labelledby") == "btn-tab-realestate"
+    assert panel_re["attrs"].get("tabindex") == "0"
+    assert "hidden" in panel_re["attrs"]
+
+    assert by_id["re-form"]["tag"] == "form"
+    assert by_id["re-op"]["tag"] == "select"
+    assert by_id["re-income"]["tag"] == "input" and by_id["re-income"]["attrs"].get("type") == "number"
+    assert by_id["re-msg"]["tag"] == "textarea"
+    assert by_id["re-run"]["tag"] == "button" and by_id["re-run"]["attrs"].get("type") == "button"
+    assert by_id["re-badge"]["attrs"].get("aria-live") == "polite"
+    assert by_id["re-json"]["attrs"].get("aria-live") == "polite"
+    for ctrl_id in ("re-op", "re-income", "re-msg"):
+        assert ctrl_id in label_fors, f"Missing <label for='{ctrl_id}'>"
+
+    re_presets = [
+        e for e in idx.elements
+        if e["tag"] == "button" and "realestate-preset" in str(e["attrs"].get("class", "")).split()
+    ]
+    assert len(re_presets) == 4
+    for p in re_presets:
+        attrs = p["attrs"]
+        assert attrs.get("type") == "button"
+        for data_attr in ("data-op", "data-income", "data-msg"):
+            assert attrs.get(data_attr), f"Real estate preset missing {data_attr}"
+        for attr_name in attrs:
+            assert not attr_name.lower().startswith("on")
+
+    app_js = (ROOT / "app.js").read_text(encoding="utf-8")
+    en_keys, es_keys = _extract_i18n_lang_keys(app_js)
+    expected_i18n = {
+        "tab_dental", "lbl_dental_channel", "opt_channel_wa", "opt_channel_web",
+        "lbl_dental_hours", "opt_hours_after", "opt_hours_open", "lbl_dental_msg", "btn_dental_run",
+        "tab_realestate", "lbl_re_op", "opt_re_auto", "opt_re_buy", "opt_re_rent",
+        "lbl_re_income", "lbl_re_msg", "btn_re_run",
+    }
+    assert expected_i18n.issubset(en_keys), f"Missing EN i18n keys: {expected_i18n - en_keys}"
+    assert expected_i18n.issubset(es_keys), f"Missing ES i18n keys: {expected_i18n - es_keys}"
+    for symbol in (
+        "evaluateDentalClinicTriage", "runDentalSim", "renderDentalResult", ".dental-preset",
+        "if (lastDentalResult) renderDentalResult(lastDentalResult);",
+        "evaluateRealEstateQualifier", "runRealEstateSim", "renderRealEstateResult", ".realestate-preset",
+        "if (lastRealEstateResult) renderRealEstateResult(lastRealEstateResult);",
+    ):
+        assert symbol in app_js, f"Missing {symbol} wiring in app.js"
+
+    engines_js = (ROOT / "engines.js").read_text(encoding="utf-8")
+    assert "export const DENTAL_TREATMENTS" in engines_js
+    assert "export function evaluateDentalClinicTriage" in engines_js
+    assert "export function evaluateRealEstateQualifier" in engines_js
+
+    for fname in (*HTML_PAGES, *JS_MODULES):
+        txt = (ROOT / fname).read_text(encoding="utf-8").lower()
+        assert not re.search(r"\b(?:dental spa|inmoyael|vival)\b", txt), f"Private prospect name leaked in {fname}"

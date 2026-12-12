@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  DENTAL_TREATMENTS,
   HALLUCINATION_GATE_CORPUS,
   LEGAL_CLAUSE_CORPUS,
   MAINTENANCE_MANUALS,
@@ -7,11 +8,13 @@ import {
   USD_TO_EUR,
   convertUsdToCurrency,
   estimateFixedPriceScope,
+  evaluateDentalClinicTriage,
   evaluateInvoice3Way,
   evaluateLegalClauseAudit,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
   evaluateRagHallucinationGate,
+  evaluateRealEstateQualifier,
   extractMaintenanceFields,
   parseSowQueryParams,
   runGroundedRagQuery,
@@ -1734,4 +1737,161 @@ const legalCleanCitedAbstain2 = evaluateLegalClauseAudit({
 assert.equal(legalCleanCitedAbstain2.verdict, "REVIEW");
 assert.equal(legalCleanCitedAbstain2.missing_citation, false);
 
-console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, gatePass: gatePass.verdict, legalPass: legalPreset1.verdict, estUsd: est.totalUsd });
+// 23. Simulator #8 (Dental & Aesthetic Clinic 24/7 WhatsApp Triage & RGPD Gate)
+for (const key of ["implants", "aligners", "aesthetic_veneers", "whitening", "emergency_pain", "hygiene_checkup"]) {
+  assert.ok(DENTAL_TREATMENTS[key] && DENTAL_TREATMENTS[key].min_eur > 0 && DENTAL_TREATMENTS[key].max_eur >= DENTAL_TREATMENTS[key].min_eur);
+}
+
+const dentalPreset1Input = Object.freeze({
+  channel: "whatsapp",
+  hours: "after_hours",
+  message: "Hola, quiero presupuesto para 2 implantes dentales y financiación 12 meses",
+});
+const dentalPreset1 = evaluateDentalClinicTriage(dentalPreset1Input);
+assert.equal(dentalPreset1.status, "HIGH_TICKET");
+assert.equal(dentalPreset1.triage_tier, "HIGH_TICKET");
+assert.equal(dentalPreset1.detected_lang, "es");
+assert.equal(dentalPreset1.treatment, "implants");
+assert.equal(dentalPreset1.estimated_ticket_eur, 2900);
+assert.equal(dentalPreset1.financing_requested, true);
+assert.equal(dentalPreset1.gdpr_optout, false);
+assert.equal(dentalPreset1.handoff_required, true);
+assert.ok(dentalPreset1.reply_text && dentalPreset1.reply_text.length > 10);
+
+const dentalPreset2 = evaluateDentalClinicTriage({
+  channel: "whatsapp",
+  hours: "after_hours",
+  message: "Tengo dolor agudo de muela y flemón desde anoche, ¿tenéis cita urgente hoy?",
+});
+assert.equal(dentalPreset2.status, "EMERGENCY");
+assert.equal(dentalPreset2.triage_tier, "EMERGENCY");
+assert.equal(dentalPreset2.treatment, "emergency_pain");
+assert.equal(dentalPreset2.handoff_required, true);
+assert.equal(dentalPreset2.callback_window, "IMMEDIATE_ONCALL");
+
+const dentalPreset3 = evaluateDentalClinicTriage({
+  channel: "web",
+  hours: "clinic_hours",
+  message: "Buenos días, ¿aceptáis Adeslas para una limpieza bucal?",
+});
+assert.equal(dentalPreset3.status, "ROUTINE");
+assert.equal(dentalPreset3.triage_tier, "ROUTINE");
+assert.equal(dentalPreset3.treatment, "hygiene_checkup");
+assert.equal(dentalPreset3.insurance_mentioned, true);
+assert.equal(dentalPreset3.handoff_required, false);
+
+const dentalPreset4 = evaluateDentalClinicTriage({
+  channel: "whatsapp",
+  hours: "after_hours",
+  message: "No me escribas más, quiero darme de baja y que borréis mis datos RGPD",
+});
+assert.equal(dentalPreset4.status, "OPTOUT_RGPD");
+assert.equal(dentalPreset4.triage_tier, "OPTOUT_RGPD");
+assert.equal(dentalPreset4.gdpr_optout, true);
+assert.equal(dentalPreset4.reply_text, null);
+assert.equal(dentalPreset4.handoff_required, false);
+
+for (const pluralOpt of [
+  "Borrad mis datos RGPD inmediatamente",
+  "Eliminad mi contacto bajo RGPD",
+  "Dejad de escribir por favor",
+]) {
+  const res = evaluateDentalClinicTriage({ message: pluralOpt });
+  assert.equal(res.status, "OPTOUT_RGPD", `Expected OPTOUT_RGPD for: ${pluralOpt}`);
+  assert.equal(res.gdpr_optout, true);
+  assert.equal(res.reply_text, null);
+}
+
+const dentalEn = evaluateDentalClinicTriage({
+  channel: "web",
+  hours: "clinic_hours",
+  message: "Hi, I want a quote for invisible aligners with monthly financing",
+});
+assert.equal(dentalEn.status, "HIGH_TICKET");
+assert.equal(dentalEn.detected_lang, "en");
+assert.equal(dentalEn.treatment, "aligners");
+assert.equal(dentalEn.financing_requested, true);
+
+const dentalSpam = evaluateDentalClinicTriage({
+  message: "Claim your free crypto airdrop bonus now!",
+});
+assert.equal(dentalSpam.status, "SPAM_BLOCKED");
+assert.equal(dentalSpam.scam_blocked, true);
+assert.equal(dentalSpam.reply_text, null);
+
+// 24. Simulator #9 (Spanish Real Estate Buyer/Tenant Qualifier)
+const rePreset1Input = Object.freeze({
+  operation: "buy",
+  monthlyIncome: 5200,
+  message: "Hola, busco piso de 3 habitaciones en Chamberí hasta 420k EUR, hipoteca preaprobada",
+});
+const rePreset1 = evaluateRealEstateQualifier(rePreset1Input);
+assert.equal(rePreset1.status, "QUALIFIED_VISIT");
+assert.equal(rePreset1.operation, "buy");
+assert.equal(rePreset1.detected_lang, "es");
+assert.equal(rePreset1.budget_eur, 420000);
+assert.equal(rePreset1.monthly_income_eur, 5200);
+assert.equal(rePreset1.financing_preapproved, true);
+assert.equal(rePreset1.solvency_passed, true);
+assert.equal(rePreset1.gdpr_optout, false);
+assert.ok(rePreset1.readiness_score >= 80);
+
+const rePreset2 = evaluateRealEstateQualifier({
+  operation: "rent",
+  monthlyIncome: 3600,
+  message: "Buenas tardes, nos interesa el alquiler de 1.150€/mes en Retiro, contrato indefinido",
+});
+assert.equal(rePreset2.status, "QUALIFIED_VISIT");
+assert.equal(rePreset2.operation, "rent");
+assert.equal(rePreset2.budget_eur, 1150);
+assert.equal(rePreset2.rent_to_income_pct, 31.9);
+assert.equal(rePreset2.solvency_passed, true);
+
+const rePreset3 = evaluateRealEstateQualifier({
+  operation: "rent",
+  monthlyIncome: 2100,
+  message: "Quiero alquilar el piso de 1.250 EUR/mes para entrar el mes que viene",
+});
+assert.equal(rePreset3.status, "UNQUALIFIED_RATIO");
+assert.equal(rePreset3.operation, "rent");
+assert.equal(rePreset3.budget_eur, 1250);
+assert.equal(rePreset3.rent_to_income_pct, 59.5);
+assert.equal(rePreset3.solvency_passed, false);
+
+const rePreset4 = evaluateRealEstateQualifier({
+  operation: "auto",
+  monthlyIncome: 3000,
+  message: "Dejad de contactarme, borrad mi teléfono por RGPD",
+});
+assert.equal(rePreset4.status, "OPTOUT_RGPD");
+assert.equal(rePreset4.gdpr_optout, true);
+assert.equal(rePreset4.reply_text, null);
+assert.equal(rePreset4.next_action, "SUPPRESS_CONTACT");
+
+// 35% exact boundary + auto-detect + invalid income guard
+const reExact35 = evaluateRealEstateQualifier({
+  operation: "auto",
+  monthlyIncome: 3000,
+  message: "Busco alquiler de 1050 EUR/mes",
+});
+assert.equal(reExact35.operation, "rent");
+assert.equal(reExact35.rent_to_income_pct, 35.0);
+assert.equal(reExact35.solvency_passed, true);
+assert.equal(reExact35.status, "QUALIFIED_VISIT");
+
+const reBadIncome = evaluateRealEstateQualifier({
+  operation: "rent",
+  monthlyIncome: NaN,
+  message: "Alquiler de 1.000 EUR/mes",
+});
+assert.equal(reBadIncome.status, "NEEDS_INFO");
+assert.equal(reBadIncome.solvency_passed, false);
+
+const reBuyNoIncomeNoPre = evaluateRealEstateQualifier({
+  operation: "buy",
+  monthlyIncome: "",
+  message: "Quiero comprar piso de 350k EUR",
+});
+assert.equal(reBuyNoIncomeNoPre.status, "NEEDS_INFO");
+
+console.log("JS_ENGINES_OK", { okScore: okSku.score, ragHits: ragEn.citations.length, invPass: invPass.verdict, maintHits: mHappy.citations.length, gatePass: gatePass.verdict, legalPass: legalPreset1.verdict, dentalHigh: dentalPreset1.status, reQual: rePreset1.status, estUsd: est.totalUsd });

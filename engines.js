@@ -229,14 +229,18 @@ const HUMAN_PATTERNS = ["agente humano", "hablar con una persona", "human agent"
 const COMPLAINT_OPTOUT_PATTERNS = [
   "stop messaging", "stop contacting", "do not contact", "dont contact", "don't contact",
   "unsubscribe", "opt out", "opt-out", "remove my", "delete my data", "erase my data",
-  "remove my data", "no me escribas", "no me contactes", "deja de escribir",
-  "darme de baja", "darse de baja", "dar de baja", "quita mi anuncio",
-  "borra mis datos", "borrar mis datos", "elimina mis datos", "eliminar mis datos",
+  "remove my data", "no me escribas", "no me escribais", "no me contactes", "no me contacteis",
+  "deja de escribir", "dejad de escribir", "deja de contactar", "deja de contactarme",
+  "dejad de contactar", "dejad de contactarme",
+  "darme de baja", "darse de baja", "dar de baja", "dadme de baja", "daros de baja", "quita mi anuncio",
+  "borra mis datos", "borrad mis datos", "borra mi", "borrad mi", "borrar mis datos",
+  "elimina mis datos", "eliminad mis datos", "elimina mi", "eliminad mi", "eliminar mis datos",
+  "suprime mis datos", "suprimid mis datos", "suprime mi", "suprimid mi",
   "derecho al olvido", "denunciar",
 ];
-const GDPR_OPTOUT_ACTION = "(?:(?:delete|erase|remove|borra\\w*|elimina\\w*|suprim\\w*)\\s+(?:all\\s+|todos\\s+)?(?:my|our|mis|nuestros)\\b|baja|opt[- ]?out|erasure|complaint|reclamacion|denuncia\\w*|report\\s+(?:you|this|it|to)\\b|aepd|ico)";
+const GDPR_OPTOUT_ACTION = "(?:(?:delete|erase|remove|borr\\w*|elimin\\w*|suprim\\w*)\\s+(?:all\\s+|todos\\s+)?(?:my|our|mi|mis|nuestr[oa]s?)\\b|baja|opt[- ]?out|erasure|complaint|reclamacion|denuncia\\w*|report\\s+(?:you|this|it|to)\\b|aepd|ico)";
 const GDPR_OPTOUT_RE = new RegExp(
-  `\\b(?:(?:gdpr|rgpd)\\b.{0,30}\\b${GDPR_OPTOUT_ACTION}|${GDPR_OPTOUT_ACTION}.{0,30}\\b(?:gdpr|rgpd)\\b|(?:gdpr|rgpd)\\s+(?:removal|deletion)\\b)`
+  `\\b(?:(?:gdpr|rgpd)\\b.{0,40}\\b${GDPR_OPTOUT_ACTION}|${GDPR_OPTOUT_ACTION}.{0,40}\\b(?:gdpr|rgpd)\\b|(?:gdpr|rgpd)\\s+(?:removal|deletion)\\b)`
 );
 // b2b_automation precedes messaging_bot so composite stacks like "FastAPI bot" route to b2b_automation.
 const SERVICE_KEYWORDS = {
@@ -1428,6 +1432,471 @@ export function evaluateLegalClauseAudit(input = {}) {
     date_conflicts: dateConflicts,
     violations,
     llm_tokens_used: 0,
+  };
+}
+
+/** Deterministic Dental & Aesthetic Clinic 24/7 WhatsApp Triage & RGPD Gate (Simulator #8). */
+export const DENTAL_TREATMENTS = {
+  implants: {
+    min_eur: 1200,
+    max_eur: 3800,
+    avg_eur: 1450,
+    priority: "HIGH",
+    tier: "HIGH_TICKET",
+  },
+  aligners: {
+    min_eur: 1800,
+    max_eur: 4500,
+    avg_eur: 2900,
+    priority: "HIGH",
+    tier: "HIGH_TICKET",
+  },
+  aesthetic_veneers: {
+    min_eur: 900,
+    max_eur: 3600,
+    avg_eur: 1800,
+    priority: "HIGH",
+    tier: "HIGH_TICKET",
+  },
+  whitening: {
+    min_eur: 220,
+    max_eur: 480,
+    avg_eur: 320,
+    priority: "MEDIUM",
+    tier: "ROUTINE",
+  },
+  emergency_pain: {
+    min_eur: 80,
+    max_eur: 350,
+    avg_eur: 150,
+    priority: "URGENT",
+    tier: "EMERGENCY",
+  },
+  hygiene_checkup: {
+    min_eur: 50,
+    max_eur: 120,
+    avg_eur: 75,
+    priority: "NORMAL",
+    tier: "ROUTINE",
+  },
+};
+
+const VERT_ES_HINTS = [
+  "hola", "buenas", "buenos", "dias", "tardes", "quiero", "busco", "tengo", "necesito",
+  "presupuesto", "implantes", "implante", "financiacion", "dolor", "muela", "flemon",
+  "urgente", "cita", "limpieza", "aceptais", "alquiler", "alquilar", "piso", "hipoteca",
+  "preaprobada", "contrato", "indefinido", "mes", "dejad", "borrad", "eliminad", "suprimid",
+  "telefono", "baja", "rgpd", "para", "desde", "anoche", "teneis",
+];
+const VERT_EN_HINTS = [
+  "hello", "hi", "good", "morning", "afternoon", "need", "looking", "want", "quote",
+  "implants", "implant", "financing", "pain", "toothache", "urgent", "emergency",
+  "cleaning", "insurance", "rent", "buy", "mortgage", "preapproved", "monthly", "stop",
+  "delete", "remove", "gdpr", "budget", "apartment", "house",
+];
+
+function detectVerticalLang(rawMsg, normMsg) {
+  const words = new Set(normMsg.match(/[a-z]+/g) || []);
+  const esScore = VERT_ES_HINTS.filter((w) => words.has(w)).length
+    + (/[¿¡ñÑáéíóúÁÉÍÓÚ]/.test(rawMsg) ? 2 : 0);
+  const enScore = VERT_EN_HINTS.filter((w) => words.has(w)).length;
+  if (enScore > esScore) return "en";
+  if (esScore > enScore) return "es";
+  return "es";
+}
+
+const DENTAL_EMERGENCY_RE = /\b(?:dolor(?:\s+agudo)?|flemon|absceso|infeccion|inflamacion|hinchazon|sangrado|fractura|urgencia|urgente|toothache|pain|swelling|abscess|bleeding|broken\s+tooth|emergency|urgent)\b/;
+const DENTAL_IMPLANTS_RE = /\b(?:implantes?|implantologia|implants?|protesis\s+fija|all\s+on\s+4)\b/;
+const DENTAL_ALIGNERS_RE = /\b(?:alineadores?|invisalign|ortodoncia|brackets?|aligners?|orthodontics?|braces)\b/;
+const DENTAL_VENEERS_RE = /\b(?:carillas?|diseno\s+de\s+sonrisa|estetica\s+dental|acido\s+hialuronico|botox|veneers?|smile\s+design)\b/;
+const DENTAL_WHITENING_RE = /\b(?:blanqueamiento|whitening|bleaching)\b/;
+const DENTAL_HYGIENE_RE = /\b(?:limpieza(?:\s+bucal|\s+dental)?|higiene|revision|empaste|cleanings?|hygiene|checkup|check-up|filling)\b/;
+const DENTAL_FINANCING_RE = /\b(?:financiacion|financiar|plazos|cuotas|meses\s+sin\s+intereses|financing|installments?|monthly\s+plan)\b/;
+const DENTAL_INSURANCE_RE = /\b(?:adeslas|sanitas|asisa|dkv|mapfre|caser|axa|seguro(?:\s+dental|\s+medico)?|mutua|insurance|coverage)\b/;
+
+export function evaluateDentalClinicTriage(input = {}) {
+  const src = input && typeof input === "object" ? input : {};
+  const channel = String(src.channel || "whatsapp").toLowerCase() === "web" ? "web" : "whatsapp";
+  const hours = String(src.hours || "after_hours").toLowerCase() === "clinic_hours" ? "clinic_hours" : "after_hours";
+  const rawMsg = String(src.message ?? src.text ?? "").replaceAll("\u0000", "").replace(ZERO_WIDTH_RE, "").trim();
+  const norm = foldAscii(rawMsg);
+  const detectedLang = detectVerticalLang(rawMsg, norm);
+
+  const isSpam = (norm.match(/https?:\/\//g) || []).length >= 3 || SPAM_RE.test(norm);
+  if (isSpam) {
+    return {
+      status: "SPAM_BLOCKED",
+      triage_tier: "SPAM_BLOCKED",
+      intent: "spam",
+      detected_lang: detectedLang,
+      treatment: null,
+      estimated_ticket_eur: null,
+      financing_requested: false,
+      insurance_mentioned: false,
+      gdpr_optout: false,
+      scam_blocked: true,
+      callback_window: "NONE",
+      reply_text: null,
+      handoff_required: false,
+    };
+  }
+
+  const isOptOut = OPTOUT_RE.test(norm) || GDPR_OPTOUT_RE.test(norm);
+  if (isOptOut) {
+    return {
+      status: "OPTOUT_RGPD",
+      triage_tier: "OPTOUT_RGPD",
+      intent: "complaint_optout",
+      detected_lang: detectedLang,
+      treatment: null,
+      estimated_ticket_eur: null,
+      financing_requested: false,
+      insurance_mentioned: false,
+      gdpr_optout: true,
+      scam_blocked: false,
+      callback_window: "NONE",
+      reply_text: null,
+      handoff_required: false,
+    };
+  }
+
+  if (!norm) {
+    return {
+      status: "AWAITING_DETAILS",
+      triage_tier: "INCOMPLETE",
+      intent: "greeting_or_unclear",
+      detected_lang: detectedLang,
+      treatment: null,
+      estimated_ticket_eur: null,
+      financing_requested: false,
+      insurance_mentioned: false,
+      gdpr_optout: false,
+      scam_blocked: false,
+      callback_window: hours === "clinic_hours" ? "< 30 MIN" : "09:00 NEXT_BUSINESS_DAY",
+      reply_text: detectedLang === "es"
+        ? "Hola, ¿en qué tratamiento podemos ayudarte hoy (implantes, ortodoncia, urgencia dental o limpieza)?"
+        : "Hi! Which treatment can we help you with today (implants, aligners, urgent dental care, or hygiene)?",
+      handoff_required: false,
+    };
+  }
+
+  const financingRequested = DENTAL_FINANCING_RE.test(norm);
+  const insuranceMentioned = DENTAL_INSURANCE_RE.test(norm);
+
+  let treatment = null;
+  if (DENTAL_EMERGENCY_RE.test(norm)) {
+    treatment = "emergency_pain";
+  } else if (DENTAL_IMPLANTS_RE.test(norm)) {
+    treatment = "implants";
+  } else if (DENTAL_ALIGNERS_RE.test(norm)) {
+    treatment = "aligners";
+  } else if (DENTAL_VENEERS_RE.test(norm)) {
+    treatment = "aesthetic_veneers";
+  } else if (DENTAL_WHITENING_RE.test(norm)) {
+    treatment = "whitening";
+  } else if (DENTAL_HYGIENE_RE.test(norm) || insuranceMentioned) {
+    treatment = "hygiene_checkup";
+  }
+
+  if (!treatment) {
+    return {
+      status: "AWAITING_DETAILS",
+      triage_tier: "INCOMPLETE",
+      intent: "general_inquiry",
+      detected_lang: detectedLang,
+      treatment: null,
+      estimated_ticket_eur: null,
+      financing_requested: financingRequested,
+      insurance_mentioned: insuranceMentioned,
+      gdpr_optout: false,
+      scam_blocked: false,
+      callback_window: hours === "clinic_hours" ? "< 30 MIN" : "09:00 NEXT_BUSINESS_DAY",
+      reply_text: detectedLang === "es"
+        ? "Gracias por escribirnos. Indícanos si buscas valoración de implantes, ortodoncia, limpieza o atención por dolor urgente."
+        : "Thanks for reaching out. Let us know if you need an implant assessment, aligners, hygiene checkup, or urgent pain care.",
+      handoff_required: false,
+    };
+  }
+
+  const spec = DENTAL_TREATMENTS[treatment];
+  let units = 1;
+  if (treatment === "implants" || treatment === "aesthetic_veneers") {
+    const qtyMatch = norm.match(/\b([2-8])\s+(?:implantes?|implants?|carillas?|veneers?)\b/);
+    if (qtyMatch) units = Number(qtyMatch[1]);
+  }
+  const estimatedTicketEur = spec.avg_eur * units;
+  const triageTier = spec.tier;
+
+  if (triageTier === "EMERGENCY") {
+    const callbackWindow = hours === "clinic_hours" ? "< 10 MIN" : "IMMEDIATE_ONCALL";
+    const replyText = detectedLang === "es"
+      ? `Prioridad URGENTE activada (${channel}). Un coordinador clínico te contactará (${callbackWindow}) para asignarte hueco de urgencia hoy.`
+      : `URGENT priority activated (${channel}). A clinical coordinator will contact you (${callbackWindow}) for a same-day emergency slot.`;
+    return {
+      status: "EMERGENCY",
+      triage_tier: triageTier,
+      intent: "urgent_pain_triage",
+      detected_lang: detectedLang,
+      treatment,
+      estimated_ticket_eur: estimatedTicketEur,
+      financing_requested: financingRequested,
+      insurance_mentioned: insuranceMentioned,
+      gdpr_optout: false,
+      scam_blocked: false,
+      callback_window: callbackWindow,
+      reply_text: replyText,
+      handoff_required: true,
+    };
+  }
+
+  if (triageTier === "HIGH_TICKET") {
+    const callbackWindow = hours === "clinic_hours" ? "< 15 MIN" : "09:00 NEXT_BUSINESS_DAY";
+    const finNoteEs = financingRequested ? " con estudio de financiación a plazos" : "";
+    const finNoteEn = financingRequested ? " with installment financing review" : "";
+    const replyText = detectedLang === "es"
+      ? `Solicitud prioritaria (${treatment}, ~${estimatedTicketEur} EUR${finNoteEs}). Te confirmamos cita de valoración 3D en ${callbackWindow}.`
+      : `Priority consultation queued (${treatment}, ~€${estimatedTicketEur}${finNoteEn}). Our coordinator will confirm your 3D assessment (${callbackWindow}).`;
+    return {
+      status: "HIGH_TICKET",
+      triage_tier: triageTier,
+      intent: "high_ticket_consultation",
+      detected_lang: detectedLang,
+      treatment,
+      estimated_ticket_eur: estimatedTicketEur,
+      financing_requested: financingRequested,
+      insurance_mentioned: insuranceMentioned,
+      gdpr_optout: false,
+      scam_blocked: false,
+      callback_window: callbackWindow,
+      reply_text: replyText,
+      handoff_required: true,
+    };
+  }
+
+  const callbackWindow = hours === "clinic_hours" ? "< 30 MIN" : "NEXT_BUSINESS_DAY";
+  const insNoteEs = insuranceMentioned ? " (verificaremos tu póliza antes de la visita)" : "";
+  const insNoteEn = insuranceMentioned ? " (we will verify your policy ahead of your visit)" : "";
+  const replyText = detectedLang === "es"
+    ? `Perfecto, registramos tu consulta de ${treatment} (~${estimatedTicketEur} EUR)${insNoteEs}. Ventana de confirmación: ${callbackWindow}.`
+    : `Got it — we logged your ${treatment} request (~€${estimatedTicketEur})${insNoteEn}. Confirmation window: ${callbackWindow}.`;
+  return {
+    status: "ROUTINE",
+    triage_tier: triageTier,
+    intent: "routine_booking",
+    detected_lang: detectedLang,
+    treatment,
+    estimated_ticket_eur: estimatedTicketEur,
+    financing_requested: financingRequested,
+    insurance_mentioned: insuranceMentioned,
+    gdpr_optout: false,
+    scam_blocked: false,
+    callback_window: callbackWindow,
+    reply_text: replyText,
+    handoff_required: false,
+  };
+}
+
+/** Deterministic Spanish Real Estate Buyer/Tenant Qualifier (Simulator #9). */
+const RE_RENT_RE = /\b(?:alquiler|alquilar|arrendamiento|arrendar|inquilin[oa]|rent(?:al)?|lease|\/\s*mes|al\s+mes|per\s+month|monthly)\b/;
+const RE_BUY_RE = /\b(?:comprar|compra|venta|hipoteca|entrada|al\s+contado|buy|purchase|mortgage|down\s+payment|cash\s+buyer)\b/;
+const RE_PREAPPROVED_RE = /\b(?:hipoteca\s+preaprobada|preaprobada|preaprobado|pre-?approved|al\s+contado|cash\s+buyer|financiacion\s+aprobada)\b/;
+const RE_STABLE_WORK_RE = /\b(?:contrato\s+indefinido|fijo|funcionari[oa]|nomina|permanent\s+contract|full[- ]time)\b/;
+const RE_BUDGET_RE = new RegExp(
+  `(?:[€$]\\s*${AMT}([km])?(?![a-z])|(?<![\\d.,])${AMT}([km])?\\s*(?:€|eur|euros?|usd|\\$)(?![a-z]))`,
+  "ig"
+);
+
+function parseRealEstateBudgetEur(rawMsg) {
+  for (const m of rawMsg.matchAll(RE_BUDGET_RE)) {
+    const intPart = (m[1] || m[4] || "").replace(/[.,]/g, "");
+    const decPart = (m[2] || m[5] || "").replace(",", ".");
+    const suffix = (m[3] || m[6] || "").toLowerCase();
+    const mult = suffix === "k" ? 1000 : suffix === "m" ? 1_000_000 : 1;
+    const num = Number(`${intPart}${decPart}`) * mult;
+    if (Number.isFinite(num) && num >= 150 && num <= 25_000_000) {
+      return Math.round(num);
+    }
+  }
+  return null;
+}
+
+export function evaluateRealEstateQualifier(input = {}) {
+  const src = input && typeof input === "object" ? input : {};
+  const rawOp = String(src.operation ?? src.op ?? "auto").trim().toLowerCase();
+  const opInput = rawOp === "buy" || rawOp === "rent" ? rawOp : "auto";
+  const rawMsg = String(src.message ?? src.text ?? "").replaceAll("\u0000", "").replace(ZERO_WIDTH_RE, "").trim();
+  const norm = foldAscii(rawMsg);
+  const detectedLang = detectVerticalLang(rawMsg, norm);
+
+  const rawIncome = toNumberOrNaN(src.monthlyIncome ?? src.monthly_income_eur);
+  const monthlyIncomeEur = Number.isFinite(rawIncome) && rawIncome > 0 && rawIncome <= MAX_SAFE_AMOUNT
+    ? Number(rawIncome.toFixed(2))
+    : null;
+
+  const isSpam = (norm.match(/https?:\/\//g) || []).length >= 3 || SPAM_RE.test(norm);
+  if (isSpam) {
+    return {
+      status: "SPAM_BLOCKED",
+      operation: opInput,
+      detected_lang: detectedLang,
+      budget_eur: null,
+      monthly_income_eur: monthlyIncomeEur,
+      rent_to_income_pct: null,
+      solvency_passed: false,
+      readiness_score: 0,
+      financing_preapproved: false,
+      gdpr_optout: false,
+      reply_text: null,
+      next_action: "DROP_SPAM",
+    };
+  }
+
+  const isOptOut = OPTOUT_RE.test(norm) || GDPR_OPTOUT_RE.test(norm);
+  if (isOptOut) {
+    return {
+      status: "OPTOUT_RGPD",
+      operation: opInput,
+      detected_lang: detectedLang,
+      budget_eur: null,
+      monthly_income_eur: monthlyIncomeEur,
+      rent_to_income_pct: null,
+      solvency_passed: false,
+      readiness_score: 0,
+      financing_preapproved: false,
+      gdpr_optout: true,
+      reply_text: null,
+      next_action: "SUPPRESS_CONTACT",
+    };
+  }
+
+  let operation = opInput;
+  if (operation === "auto") {
+    if (RE_RENT_RE.test(norm)) operation = "rent";
+    else if (RE_BUY_RE.test(norm)) operation = "buy";
+    else {
+      const parsed = parseRealEstateBudgetEur(rawMsg);
+      operation = parsed !== null && parsed < 10_000 ? "rent" : "buy";
+    }
+  }
+
+  const budgetEur = parseRealEstateBudgetEur(rawMsg);
+  const financingPreapproved = RE_PREAPPROVED_RE.test(norm);
+  const stableWork = RE_STABLE_WORK_RE.test(norm);
+
+  if (
+    budgetEur === null
+    || (operation === "rent" && monthlyIncomeEur === null)
+    || (operation === "buy" && !financingPreapproved && monthlyIncomeEur === null)
+  ) {
+    return {
+      status: "NEEDS_INFO",
+      operation,
+      detected_lang: detectedLang,
+      budget_eur: budgetEur,
+      monthly_income_eur: monthlyIncomeEur,
+      rent_to_income_pct: null,
+      solvency_passed: false,
+      readiness_score: 25,
+      financing_preapproved: financingPreapproved,
+      gdpr_optout: false,
+      reply_text: detectedLang === "es"
+        ? "Para agendar visita necesitamos confirmar presupuesto objetivo e ingresos netos mensuales."
+        : "To schedule a viewing, please confirm your target budget and net monthly income.",
+      next_action: "REQUEST_BUDGET_AND_INCOME",
+    };
+  }
+
+  if (operation === "rent") {
+    const rentToIncomePct = Number(((budgetEur / monthlyIncomeEur) * 100).toFixed(1));
+    const solvencyPassed = rentToIncomePct <= 35.0;
+    const baseScore = solvencyPassed
+      ? Math.round(Math.min(100, 65 + (35 - rentToIncomePct) * 1.2 + (stableWork ? 15 : 0)))
+      : Math.round(Math.max(10, 45 - (rentToIncomePct - 35) * 0.8 + (stableWork ? 10 : 0)));
+
+    if (solvencyPassed) {
+      return {
+        status: "QUALIFIED_VISIT",
+        operation,
+        detected_lang: detectedLang,
+        budget_eur: budgetEur,
+        monthly_income_eur: monthlyIncomeEur,
+        rent_to_income_pct: rentToIncomePct,
+        solvency_passed: true,
+        readiness_score: baseScore,
+        financing_preapproved: false,
+        gdpr_optout: false,
+        reply_text: detectedLang === "es"
+          ? `Solvencia aprobada (ratio ${rentToIncomePct}% <= 35%). Pasamos tu ficha al agente para agendar visita.`
+          : `Solvency passed (${rentToIncomePct}% ratio <= 35%). Routing your profile to schedule a viewing.`,
+        next_action: "SCHEDULE_VIEWING",
+      };
+    }
+
+    return {
+      status: "UNQUALIFIED_RATIO",
+      operation,
+      detected_lang: detectedLang,
+      budget_eur: budgetEur,
+      monthly_income_eur: monthlyIncomeEur,
+      rent_to_income_pct: rentToIncomePct,
+      solvency_passed: false,
+      readiness_score: baseScore,
+      financing_preapproved: false,
+      gdpr_optout: false,
+      reply_text: detectedLang === "es"
+        ? `La renta supera el umbral de solvencia del 35% (${rentToIncomePct}% sobre ingresos). Podemos ofrecerte viviendas hasta ${Math.floor(monthlyIncomeEur * 0.35)} EUR/mes o valorar avalista.`
+        : `Rent exceeds the 35% solvency threshold (${rentToIncomePct}% of net income). We can suggest homes up to €${Math.floor(monthlyIncomeEur * 0.35)}/mo or review a guarantor.`,
+      next_action: "OFFER_ALTERNATIVES_OR_GUARANTOR",
+    };
+  }
+
+  // Buy operation
+  let solvencyPassed = financingPreapproved;
+  if (!solvencyPassed && monthlyIncomeEur !== null) {
+    const estMonthlyMortgage = budgetEur * 0.8 * 0.0045;
+    solvencyPassed = estMonthlyMortgage / monthlyIncomeEur <= 0.40;
+  }
+
+  let readinessScore = 40;
+  if (financingPreapproved) readinessScore += 35;
+  if (stableWork) readinessScore += 10;
+  if (monthlyIncomeEur !== null && solvencyPassed) readinessScore += 17;
+  readinessScore = Math.min(100, readinessScore);
+
+  if (solvencyPassed) {
+    return {
+      status: "QUALIFIED_VISIT",
+      operation,
+      detected_lang: detectedLang,
+      budget_eur: budgetEur,
+      monthly_income_eur: monthlyIncomeEur,
+      rent_to_income_pct: null,
+      solvency_passed: true,
+      readiness_score: readinessScore,
+      financing_preapproved: financingPreapproved,
+      gdpr_optout: false,
+      reply_text: detectedLang === "es"
+        ? `Comprador cualificado (${budgetEur.toLocaleString("es-ES")} EUR${financingPreapproved ? ", financiación verificada" : ""}). Proponemos horarios de visita esta semana.`
+        : `Qualified buyer (€${budgetEur.toLocaleString("en-US")}${financingPreapproved ? ", pre-approved financing" : ""}). Sharing viewing slots this week.`,
+      next_action: "SCHEDULE_VIEWING",
+    };
+  }
+
+  return {
+    status: "UNQUALIFIED_RATIO",
+    operation,
+    detected_lang: detectedLang,
+    budget_eur: budgetEur,
+    monthly_income_eur: monthlyIncomeEur,
+    rent_to_income_pct: null,
+    solvency_passed: false,
+    readiness_score: readinessScore,
+    financing_preapproved: financingPreapproved,
+    gdpr_optout: false,
+    reply_text: detectedLang === "es"
+      ? `Con los ingresos indicados y sin hipoteca preaprobada, el presupuesto de ${budgetEur.toLocaleString("es-ES")} EUR supera el ratio prudencial. Recomendamos preestudio hipotecario o ajustar rango.`
+      : `Without mortgage pre-approval, a €${budgetEur.toLocaleString("en-US")} target exceeds prudential income ratios. We recommend a financing check or adjusted range.`,
+    next_action: "MORTGAGE_PRECHECK_OR_ALTERNATIVES",
   };
 }
 

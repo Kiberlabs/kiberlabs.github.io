@@ -6,11 +6,13 @@
 import {
   convertUsdToCurrency,
   estimateFixedPriceScope,
+  evaluateDentalClinicTriage,
   evaluateInvoice3Way,
   evaluateLegalClauseAudit,
   evaluateMaintenanceRag,
   evaluateMarginSieve,
   evaluateRagHallucinationGate,
+  evaluateRealEstateQualifier,
   normalizeCurrency,
   runGroundedRagQuery,
   stepLeadBotSession,
@@ -45,6 +47,23 @@ const I18N = {
     tab_maintenance: "5. Maintenance RAG Bot",
     tab_gate: "6. RAG Hallucination Gate",
     tab_legal: "7. Legal & Tax Clause Audit Gate",
+    tab_dental: "8. Dental Clinic 24/7 Triage",
+    tab_realestate: "9. Real Estate Qualifier",
+    lbl_dental_channel: "Intake Channel",
+    opt_channel_wa: "WhatsApp Business",
+    opt_channel_web: "Web Chat",
+    lbl_dental_hours: "Clinic Schedule Window",
+    opt_hours_after: "After Hours (20:00–09:00)",
+    opt_hours_open: "Clinic Open Hours",
+    lbl_dental_msg: "Patient Message (ES / EN)",
+    btn_dental_run: "Run Clinic Triage & RGPD Gate",
+    lbl_re_op: "Operation Type",
+    opt_re_auto: "Auto-Detect (Buy / Rent)",
+    opt_re_buy: "Purchase (Compra)",
+    opt_re_rent: "Rental (Alquiler)",
+    lbl_re_income: "Household Net Income (EUR/mo)",
+    lbl_re_msg: "Lead Inquiry Message (ES / EN)",
+    btn_re_run: "Run Solvency & Buyer Qualifier",
     lbl_legal_ref: "Indexed Clause Citation ID",
     lbl_legal_date: "Audit Reference Date",
     lbl_legal_locale: "Numeric Locale Mode",
@@ -146,6 +165,23 @@ const I18N = {
     tab_maintenance: "5. Bot Mantenimiento RAG",
     tab_gate: "6. Gate Anti-Alucinación RAG",
     tab_legal: "7. Auditoría Cláusulas Legales y Fiscales",
+    tab_dental: "8. Triaje Dental 24/7 WhatsApp",
+    tab_realestate: "9. Cualificador Inmobiliario",
+    lbl_dental_channel: "Canal de Entrada",
+    opt_channel_wa: "WhatsApp Business",
+    opt_channel_web: "Chat Web",
+    lbl_dental_hours: "Horario de Clínica",
+    opt_hours_after: "Fuera de Horario (20:00–09:00)",
+    opt_hours_open: "Horario de Apertura",
+    lbl_dental_msg: "Mensaje del Paciente (ES / EN)",
+    btn_dental_run: "Ejecutar Triaje Clínico y RGPD",
+    lbl_re_op: "Tipo de Operación",
+    opt_re_auto: "Autodetectar (Compra / Alquiler)",
+    opt_re_buy: "Compra",
+    opt_re_rent: "Alquiler",
+    lbl_re_income: "Ingresos Netos del Hogar (EUR/mes)",
+    lbl_re_msg: "Mensaje del Interesado (ES / EN)",
+    btn_re_run: "Evaluar Solvencia y Visita",
     lbl_legal_ref: "ID de Cita de Cláusula Indexada",
     lbl_legal_date: "Fecha de Referencia de Auditoría",
     lbl_legal_locale: "Modo de Locale Numérico",
@@ -245,6 +281,8 @@ let seenMaintUpdateIds = new Set();
 let lastMaintResult = null;
 let lastGateResult = null;
 let lastLegalResult = null;
+let lastDentalResult = null;
+let lastRealEstateResult = null;
 
 function applyLang(lang) {
   currentLang = lang;
@@ -282,6 +320,8 @@ function applyLang(lang) {
     if (lastMaintResult) renderMaintenanceResult(lastMaintResult);
     if (lastGateResult) renderGateResult(lastGateResult);
     if (lastLegalResult) renderLegalAuditResult(lastLegalResult);
+    if (lastDentalResult) renderDentalResult(lastDentalResult);
+    if (lastRealEstateResult) renderRealEstateResult(lastRealEstateResult);
     updateEstimator();
   }
 }
@@ -610,6 +650,116 @@ document.querySelectorAll(".legal-preset").forEach((btn) => {
   });
 });
 
+/* 8. Dental & Aesthetic Clinic 24/7 WhatsApp Triage */
+function renderDentalResult(res) {
+  lastDentalResult = res;
+  const badge = document.getElementById("dental-badge");
+  const isEs = currentLang === "es";
+  const tierLabels = isEs
+    ? {
+        HIGH_TICKET: "ALTO VALOR",
+        EMERGENCY: "URGENCIA",
+        ROUTINE: "RUTINA",
+        OPTOUT_RGPD: "BAJA RGPD",
+        SPAM_BLOCKED: "SPAM BLOQUEADO",
+        AWAITING_DETAILS: "PENDIENTE",
+      }
+    : {
+        HIGH_TICKET: "HIGH_TICKET",
+        EMERGENCY: "EMERGENCY",
+        ROUTINE: "ROUTINE",
+        OPTOUT_RGPD: "OPTOUT_RGPD",
+        SPAM_BLOCKED: "SPAM_BLOCKED",
+        AWAITING_DETAILS: "AWAITING_DETAILS",
+      };
+  const label = tierLabels[res.status] || res.status;
+  const ticketText = res.estimated_ticket_eur ? ` · ~${res.estimated_ticket_eur}€` : "";
+  badge.textContent = `${label}${ticketText}`;
+  badge.className = `status-badge ${
+    res.status === "HIGH_TICKET" || res.status === "ROUTINE"
+      ? "status-ok"
+      : res.status === "OPTOUT_RGPD" || res.status === "SPAM_BLOCKED"
+        ? "status-bad"
+        : "status-warn"
+  }`;
+  document.getElementById("dental-json").textContent = JSON.stringify(res, null, 2);
+}
+
+function runDentalSim() {
+  const res = evaluateDentalClinicTriage({
+    channel: document.getElementById("dental-channel").value,
+    hours: document.getElementById("dental-hours").value,
+    message: document.getElementById("dental-msg").value,
+  });
+  renderDentalResult(res);
+}
+
+document.getElementById("dental-run").addEventListener("click", runDentalSim);
+document.getElementById("dental-form").addEventListener("input", runDentalSim);
+document.getElementById("dental-form").addEventListener("change", runDentalSim);
+document.querySelectorAll(".dental-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById("dental-channel").value = btn.dataset.channel;
+    document.getElementById("dental-hours").value = btn.dataset.hours;
+    document.getElementById("dental-msg").value = btn.dataset.msg;
+    runDentalSim();
+  });
+});
+
+/* 9. Spanish Real Estate Buyer/Tenant Qualifier */
+function renderRealEstateResult(res) {
+  lastRealEstateResult = res;
+  const badge = document.getElementById("re-badge");
+  const isEs = currentLang === "es";
+  const statusLabels = isEs
+    ? {
+        QUALIFIED_VISIT: "VISITA CUALIFICADA",
+        UNQUALIFIED_RATIO: "RATIO EXCEDIDO",
+        OPTOUT_RGPD: "BAJA RGPD",
+        SPAM_BLOCKED: "SPAM BLOQUEADO",
+        NEEDS_INFO: "FALTA INFO",
+      }
+    : {
+        QUALIFIED_VISIT: "QUALIFIED_VISIT",
+        UNQUALIFIED_RATIO: "UNQUALIFIED_RATIO",
+        OPTOUT_RGPD: "OPTOUT_RGPD",
+        SPAM_BLOCKED: "SPAM_BLOCKED",
+        NEEDS_INFO: "NEEDS_INFO",
+      };
+  const label = statusLabels[res.status] || res.status;
+  const ratioStr = res.rent_to_income_pct !== null ? ` · ${res.rent_to_income_pct}%` : "";
+  badge.textContent = `${label}${ratioStr} · SCORE ${res.readiness_score}/100`;
+  badge.className = `status-badge ${
+    res.status === "QUALIFIED_VISIT"
+      ? "status-ok"
+      : res.status === "NEEDS_INFO"
+        ? "status-warn"
+        : "status-bad"
+  }`;
+  document.getElementById("re-json").textContent = JSON.stringify(res, null, 2);
+}
+
+function runRealEstateSim() {
+  const res = evaluateRealEstateQualifier({
+    operation: document.getElementById("re-op").value,
+    monthlyIncome: document.getElementById("re-income").value,
+    message: document.getElementById("re-msg").value,
+  });
+  renderRealEstateResult(res);
+}
+
+document.getElementById("re-run").addEventListener("click", runRealEstateSim);
+document.getElementById("re-form").addEventListener("input", runRealEstateSim);
+document.getElementById("re-form").addEventListener("change", runRealEstateSim);
+document.querySelectorAll(".realestate-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById("re-op").value = btn.dataset.op;
+    document.getElementById("re-income").value = btn.dataset.income;
+    document.getElementById("re-msg").value = btn.dataset.msg;
+    runRealEstateSim();
+  });
+});
+
 /* 8. Estimator */
 let lastEstimate = null;
 function formatEstMoney(amount, currency = "USD") {
@@ -709,5 +859,7 @@ updateInvoice();
 runMaintenanceSim();
 runGateSim();
 runLegalAuditSim();
+runDentalSim();
+runRealEstateSim();
 updateEstimator();
 isBooted = true;
