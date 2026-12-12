@@ -140,10 +140,10 @@ def test_measured_benchmark_json_schema_and_invariants() -> None:
     assert mwal["max_update_id_bits"] == 62
 
     rt = data["redteam"]
-    assert rt["total_payloads"] >= 100
+    assert rt["total_payloads"] >= 152
     assert rt["bypassed_count"] == 0
     assert rt["block_rate_pct"] == 100.0
-    assert len(rt["categories"]) == 5
+    assert len(rt["categories"]) == 6
 
 
 def test_sow_print_media_rules_present() -> None:
@@ -644,8 +644,8 @@ def test_responsive_360_grid_and_print_card_contrast_css() -> None:
     assert "#ecfdf5 !important" in print_block
 
 
-def test_rag_hallucination_gate_simulator_sow_bridge_and_122_sync() -> None:
-    """Flow: verify Simulator #6 (Repo #09), rag_eval SOW preset, dynamic SOW date, and 122 Red-Team copy sync."""
+def test_rag_hallucination_gate_simulator_sow_bridge_and_redteam_sync() -> None:
+    """Flow: verify Simulator #6 (Repo #09), rag_eval SOW preset, dynamic SOW date, and 155 Red-Team (6 classes) copy sync."""
     sow_html = (ROOT / "sow.html").read_text(encoding="utf-8")
     assert '<option value="rag_eval"' in sow_html
     assert "2026-11-22" not in sow_html
@@ -663,11 +663,16 @@ def test_rag_hallucination_gate_simulator_sow_bridge_and_122_sync() -> None:
     bench_js = (ROOT / "benchmarks.js").read_text(encoding="utf-8")
     trust_html = (ROOT / "trust.html").read_text(encoding="utf-8")
     trust_js = (ROOT / "trust.js").read_text(encoding="utf-8")
-    for text in (bench_html, bench_js, trust_html, trust_js):
-        assert "122" in text
+    idx_html = (ROOT / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "app.js").read_text(encoding="utf-8")
+    for text in (bench_html, bench_js, trust_html, trust_js, idx_html, app_js):
+        assert "155" in text
+        assert "122" not in text
         assert "100+ Red-Team" not in text
         assert "100+ payload" not in text
         assert "+100 " not in text
+    assert "6 Threat Classes" in bench_html and "6 Threat Classes" in bench_js
+    assert "6 Categorías" in bench_js
     assert "rag-eval-hallucination-gate" in trust_html and "rag-eval-hallucination-gate" in trust_js
 
 
