@@ -79,7 +79,7 @@ def test_animated_hero_logo_asset_is_self_contained_and_accessible() -> None:
 
 
 def test_all_public_repos_and_ci_badges_linked() -> None:
-    """Flow: verify all 9 public engines on index.html and kiberlabs-benchmarks on benchmarks.html carry live CI badges."""
+    """Flow: verify all 10 public engines on index.html, 5 Apify Store links, and kiberlabs-benchmarks on benchmarks.html carry live CI badges."""
     index_html = (ROOT / "index.html").read_text(encoding="utf-8")
     expected_repos = (
         "ecommerce-price-monitor-sieve",
@@ -91,10 +91,20 @@ def test_all_public_repos_and_ci_badges_linked() -> None:
         "kiberlabs-benchmarks",
         "telegram-maintenance-rag-bot",
         "rag-eval-hallucination-gate",
+        "mcp-deterministic-gates",
     )
     for repo in expected_repos:
         assert f"https://github.com/Kiberlabs/{repo}" in index_html
         assert f"https://github.com/Kiberlabs/{repo}/actions/workflows/ci.yml/badge.svg" in index_html
+
+    for actor in (
+        "spain-eu-b2b-tenders-intelligence",
+        "eu-invoice-iban-verifactu-gate",
+        "rag-citation-hallucination-gate",
+        "b2b-lead-triage-gdpr-gate",
+        "ecommerce-price-tukey-margin-sieve",
+    ):
+        assert f"https://apify.com/amagalhaes/{actor}" in index_html
 
     bench_html = (ROOT / "benchmarks.html").read_text(encoding="utf-8")
     assert "https://github.com/Kiberlabs/kiberlabs-benchmarks" in bench_html
@@ -238,10 +248,10 @@ def test_accessibility_landmarks_tabs_and_live_regions() -> None:
         assert by_id[live_id]["attrs"].get("aria-live") == "polite", f"#{live_id} missing aria-live='polite'"
 
     ci_badges = [e for e in idx.elements if e["tag"] == "img" and "badge.svg" in e["attrs"].get("src", "")]
-    assert len(ci_badges) == 9
+    assert len(ci_badges) == 10
     badge_alts = [b["attrs"].get("alt", "") for b in ci_badges]
     assert all(alt and alt != "CI" for alt in badge_alts)
-    assert len(set(badge_alts)) == 9
+    assert len(set(badge_alts)) == 10
 
     app_js = (ROOT / "app.js").read_text(encoding="utf-8")
     assert "ArrowRight" in app_js and "ArrowLeft" in app_js and "aria-selected" in app_js
